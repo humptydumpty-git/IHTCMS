@@ -1,0 +1,7 @@
+project_id = "ftctolpxkxdkhqdhgxov"
+
+[functions.ihtcms-user-admin]
+verify_jwt = false
+
+[functions.ihtcms-push-dispatch]
+verify_jwt = false

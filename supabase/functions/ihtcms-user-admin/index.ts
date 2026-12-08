@@ -71,6 +71,9 @@ function fromRpcError(error: any, fallback: string): HttpError {
   return new HttpError(status, message || fallback);
 }
 
+// The Supabase gateway's verify_jwt setting is disabled so browser OPTIONS
+// preflights reach this handler. Every POST still requires and validates a
+// signed-in user's bearer token with Auth getUser() before role or admin work.
 Deno.serve(async (request: Request) => {
   const originHeader = request.headers.get('Origin');
   const origin = allowedOrigin(originHeader);
