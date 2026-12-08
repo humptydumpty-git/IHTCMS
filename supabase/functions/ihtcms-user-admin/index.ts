@@ -1,10 +1,11 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-
 const allowedRoles = new Set([
   'super_admin', 'pastor', 'admin', 'treasurer', 'usher', 'ministry_leader', 'viewer',
 ]);
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const requestTimeoutMs = 12_000;
+
+type ApiResult<T> = { data: T | null; error: any | null; status: number };
 
 class HttpError extends Error {
   status: number;
@@ -42,6 +43,108 @@ function corsHeaders(origin: string | null): Headers {
   return headers;
 }
 
+function apiHeaders(apiKey: string, authorization: string, extra: Record<string, string> = {}): Record<string, string> {
+  return { apikey: apiKey, Authorization: authorization, ...extra };
+}
+
+function responseError(payload: unknown, status: number): Record<string, unknown> {
+  if (payload && typeof payload === 'object') return payload as Record<string, unknown>;
+  if (typeof payload === 'string' && payload) return { message: payload };
+  return { message: `Supabase returned HTTP ${status}.` };
+}
+
+async function requestJson<T>(url: string, init: RequestInit): Promise<ApiResult<T>> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      redirect: 'error',
+      signal: AbortSignal.timeout(requestTimeoutMs),
+    });
+  } catch (error) {
+    return {
+      data: null,
+      error: { message: error instanceof Error ? error.message : 'The Supabase request could not be sent.' },
+      status: 0,
+    };
+  }
+
+  const bodyText = await response.text();
+  let payload: unknown = null;
+  if (bodyText) {
+    try {
+      payload = JSON.parse(bodyText);
+    } catch {
+      payload = { message: bodyText.slice(0, 500) };
+    }
+  }
+  if (!response.ok) return { data: null, error: responseError(payload, response.status), status: response.status };
+  return { data: payload as T, error: null, status: response.status };
+}
+
+function baseUrl(supabaseUrl: string): string {
+  return supabaseUrl.replace(/\/+$/, '');
+}
+
+function normalizeAuthUser(value: any): any | null {
+  if (!value || typeof value !== 'object') return null;
+  if (value.user && typeof value.user === 'object') return value.user;
+  return value;
+}
+
+async function authAdminRequest<T>(
+  supabaseUrl: string,
+  serviceKey: string,
+  path: string,
+  method = 'GET',
+  body?: unknown,
+): Promise<ApiResult<T>> {
+  const hasBody = body !== undefined;
+  return requestJson<T>(`${baseUrl(supabaseUrl)}/auth/v1/admin${path}`, {
+    method,
+    headers: apiHeaders(serviceKey, `Bearer ${serviceKey}`, hasBody ? { 'Content-Type': 'application/json' } : {}),
+    ...(hasBody ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+async function findAuthUserByEmail(supabaseUrl: string, serviceKey: string, email: string): Promise<any | null> {
+  for (let page = 1; page <= 100; page += 1) {
+    const params = new URLSearchParams({ page: String(page), per_page: '1000' });
+    const { data, error } = await authAdminRequest<any>(supabaseUrl, serviceKey, `/users?${params.toString()}`);
+    if (error) throw new HttpError(502, 'The existing Supabase account could not be verified. Please try again later.');
+    const users = Array.isArray(data?.users) ? data.users : [];
+    const user = users.find((item: any) => String(item.email ?? '').toLowerCase() === email);
+    if (user) return user;
+    if (users.length < 1000) return null;
+  }
+  throw new HttpError(503, 'The shared Auth directory is too large to search. Ask the project administrator to provision this account.');
+}
+
+async function churchRpc<T>(
+  supabaseUrl: string,
+  anonKey: string,
+  authorization: string,
+  rpcName: string,
+  args: Record<string, unknown>,
+): Promise<ApiResult<T>> {
+  return requestJson<T>(`${baseUrl(supabaseUrl)}/rest/v1/rpc/${encodeURIComponent(rpcName)}`, {
+    method: 'POST',
+    headers: apiHeaders(anonKey, authorization, {
+      'Accept-Profile': 'ihtcms',
+      'Content-Profile': 'ihtcms',
+      'Content-Type': 'application/json',
+    }),
+    body: JSON.stringify(args),
+  });
+}
+
+function fromRpcError(error: any, fallback: string): HttpError {
+  const message = String(error?.message ?? '');
+  const code = String(error?.code ?? '');
+  const status = code === '42501' ? 403 : code === 'P0002' ? 404 : code === '23514' ? 409 : code === '22023' ? 400 : 502;
+  return new HttpError(status, message || fallback);
+}
+
 function newTemporaryPassword(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*()-_';
   const required = [/[A-Z]/, /[a-z]/, /[0-9]/, /[!@#$%^&*()_-]/];
@@ -50,25 +153,6 @@ function newTemporaryPassword(): string {
     const password = [...bytes].map((byte) => alphabet[byte % alphabet.length]).join('');
     if (required.every((pattern) => pattern.test(password))) return password;
   }
-}
-
-async function findAuthUserByEmail(admin: any, email: string): Promise<any | null> {
-  for (let page = 1; page <= 100; page += 1) {
-    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
-    if (error) throw new HttpError(502, 'The existing Supabase account could not be verified. Please try again later.');
-    const users = data?.users ?? [];
-    const user = users.find((item: any) => String(item.email ?? '').toLowerCase() === email);
-    if (user) return user;
-    if (users.length < 1000) return null;
-  }
-  throw new HttpError(503, 'The shared Auth directory is too large to search. Ask the project administrator to provision this account.');
-}
-
-function fromRpcError(error: any, fallback: string): HttpError {
-  const message = String(error?.message ?? '');
-  const code = String(error?.code ?? '');
-  const status = code === '42501' ? 403 : code === 'P0002' ? 404 : code === '23514' ? 409 : code === '22023' ? 400 : 502;
-  return new HttpError(status, message || fallback);
 }
 
 // The Supabase gateway's verify_jwt setting is disabled so browser OPTIONS
@@ -91,70 +175,68 @@ Deno.serve(async (request: Request) => {
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY');
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
     if (!supabaseUrl || !anonKey) throw new HttpError(503, 'The secure user-management service is not configured.');
+    const projectUrl = baseUrl(supabaseUrl);
 
-    const authClient = createClient(supabaseUrl, anonKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
+    // Validate the caller's access token through Supabase Auth, independent of
+    // the Edge gateway's verify_jwt flag (which must permit OPTIONS requests).
+    const { data: authData, error: authError, status: authStatus } = await requestJson<any>(`${projectUrl}/auth/v1/user`, {
+      method: 'GET',
+      headers: apiHeaders(anonKey, `Bearer ${tokenMatch[1]}`),
     });
-    const { data: authData, error: authError } = await authClient.auth.getUser(tokenMatch[1]);
-    if (authError || !authData.user) throw new HttpError(401, 'Your sign-in has expired. Sign in again and retry.');
-    const actor = authData.user;
+    if (authError || !authData?.id) {
+      if (authStatus === 0 || authStatus >= 500) throw new HttpError(502, 'Supabase Auth could not verify your sign-in. Please retry.');
+      throw new HttpError(401, 'Your sign-in has expired. Sign in again and retry.');
+    }
+    const actor = authData;
 
-    // Auth Admin uses the server secret. All IHTCMS database calls use the
-    // caller's JWT and narrow SECURITY DEFINER RPCs; service_role gets no
-    // general table privileges on the shared IHTCMS schema.
-    const userClient = createClient(supabaseUrl, anonKey, {
-      db: { schema: 'ihtcms' },
-      global: { headers: { Authorization: authorization } },
-      auth: { persistSession: false, autoRefreshToken: false },
-    }) as any;
-    let authAdmin: any = null;
-    const getAuthAdmin = () => {
-      if (!authAdmin) {
-        if (!serviceKey) throw new HttpError(503, 'Supabase Auth Admin is not configured.');
-        authAdmin = createClient(supabaseUrl, serviceKey, {
-          auth: { persistSession: false, autoRefreshToken: false },
-        }) as any;
-      }
-      return authAdmin;
-    };
-
+    // Auth Admin uses the server secret. IHTCMS database calls use the caller's
+    // JWT and tenant-checked RPCs; service_role never receives IHTCMS table access.
     const requestData = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!requestData || typeof requestData.churchId !== 'string' || !uuidPattern.test(requestData.churchId)) {
       throw new HttpError(400, 'A valid church workspace is required.');
     }
     const churchId = requestData.churchId;
-    const action = requestData.action;
-
-    const { data: memberships, error: membershipError } = await userClient.from('user_church_roles')
-      .select('role')
-      .eq('church_id', churchId)
-      .eq('user_id', actor.id)
-      .eq('is_active', true);
-    if (membershipError) throw new HttpError(502, 'Your church access could not be verified.');
+    const validatedRolesUrl = new URL(`${projectUrl}/rest/v1/user_church_roles`);
+    validatedRolesUrl.searchParams.set('select', 'role');
+    validatedRolesUrl.searchParams.set('church_id', `eq.${churchId}`);
+    validatedRolesUrl.searchParams.set('user_id', `eq.${actor.id}`);
+    validatedRolesUrl.searchParams.set('is_active', 'eq.true');
+    const { data: memberships, error: membershipError, status: membershipStatus } = await requestJson<Array<{ role: string }>>(validatedRolesUrl.toString(), {
+      method: 'GET',
+      headers: apiHeaders(anonKey, authorization, { 'Accept-Profile': 'ihtcms' }),
+    });
+    if (membershipError) {
+      if (membershipStatus === 0 || membershipStatus >= 500) throw new HttpError(502, 'Your church access could not be verified. Please retry.');
+      throw new HttpError(502, 'Your church access could not be verified.');
+    }
     if (!memberships?.length) throw new HttpError(403, 'An active IHTCMS church role is required.');
-    const activeRoles = new Set<string>((memberships ?? []).map((item: any) => String(item.role)));
+    const activeRoles = new Set<string>(memberships.map((item) => String(item.role)));
     const isSuperAdmin = activeRoles.has('super_admin');
     const isAdmin = activeRoles.has('admin');
 
-    if (action === 'change_own_password') {
-      const authAdmin = getAuthAdmin();
+    if (requestData.action === 'change_own_password') {
+      if (!serviceKey) throw new HttpError(503, 'Supabase Auth Admin is not configured.');
       const password = typeof requestData.password === 'string' ? requestData.password : '';
       if (password.length < 10 || password.length > 128) throw new HttpError(400, 'Choose a password between 10 and 128 characters.');
-      const { data: accountData, error: accountError } = await authAdmin.auth.admin.getUserById(actor.id);
-      if (accountError || !accountData.user) throw new HttpError(502, 'Your Auth account could not be checked.');
-      const appMetadata = accountData.user.app_metadata ?? {};
-      const { error: passwordUpdateError } = await authAdmin.auth.admin.updateUserById(actor.id, {
-        password,
-        app_metadata: { ...appMetadata, ihtcms_password_change_required: false },
-      });
+      const accountResult = await authAdminRequest<any>(supabaseUrl, serviceKey, `/users/${encodeURIComponent(actor.id)}`);
+      const account = normalizeAuthUser(accountResult.data);
+      if (accountResult.error || !account) throw new HttpError(502, 'Your Auth account could not be checked.');
+      const appMetadata = account.app_metadata ?? {};
+      const { error: passwordUpdateError } = await authAdminRequest<any>(
+        supabaseUrl,
+        serviceKey,
+        `/users/${encodeURIComponent(actor.id)}`,
+        'PUT',
+        { password, app_metadata: { ...appMetadata, ihtcms_password_change_required: false } },
+      );
       if (passwordUpdateError) throw new HttpError(400, 'The password did not meet the shared Auth project requirements. Choose another password and retry.');
       return jsonResponse({ message: 'Password updated.' }, 200, origin);
     }
 
     if (!isSuperAdmin && !isAdmin) throw new HttpError(403, 'Only an active Admin or Super Admin of this church can manage user access.');
 
-    if (action === 'list_users') {
-      const { data, error } = await userClient.rpc('list_church_users', { _church_id: churchId });
+    if (requestData.action === 'list_users') {
+      const { data, error } = await churchRpc<any[]>(supabaseUrl, anonKey, authorization, 'list_church_users', { _church_id: churchId });
       if (error) throw fromRpcError(error, 'Church user details could not be loaded.');
       const userMap = new Map<string, { id: string; email: string; fullName: string; roles: Array<{ role: string; isActive: boolean }> }>();
       for (const row of data ?? []) {
@@ -166,7 +248,7 @@ Deno.serve(async (request: Request) => {
       return jsonResponse({ users: [...userMap.values()].sort((a, b) => a.fullName.localeCompare(b.fullName)) }, 200, origin);
     }
 
-    if (action === 'create_user') {
+    if (requestData.action === 'create_user') {
       const email = typeof requestData.email === 'string' ? requestData.email.trim().toLowerCase() : '';
       const fullName = typeof requestData.fullName === 'string' ? requestData.fullName.trim() : '';
       const role = typeof requestData.role === 'string' ? requestData.role : '';
@@ -174,28 +256,32 @@ Deno.serve(async (request: Request) => {
       if (!fullName || fullName.length > 120) throw new HttpError(400, 'Enter a name of up to 120 characters.');
       if (!allowedRoles.has(role)) throw new HttpError(400, 'Choose a valid church role.');
       if (role === 'super_admin' && !isSuperAdmin) throw new HttpError(403, 'Only a Super Admin may grant Super Admin access.');
+      if (!serviceKey) throw new HttpError(503, 'Supabase Auth Admin is not configured.');
 
-      const authAdmin = getAuthAdmin();
       let authUser: any | null = null;
       let temporaryPassword: string | null = newTemporaryPassword();
       let createdAuthUser = false;
-      const { data: created, error: createError } = await authAdmin.auth.admin.createUser({
+      const createResult = await authAdminRequest<any>(supabaseUrl, serviceKey, '/users', 'POST', {
         email,
         password: temporaryPassword,
         email_confirm: true,
         user_metadata: { full_name: fullName },
         app_metadata: { ihtcms_password_change_required: true },
       });
-      if (!createError && created?.user) {
-        authUser = created.user;
+      const createdUser = createResult.error ? null : normalizeAuthUser(createResult.data);
+      if (!createResult.error && createdUser?.id) {
+        authUser = createdUser;
         createdAuthUser = true;
       } else {
         temporaryPassword = null;
-        const message = String(createError?.message ?? '');
+        const message = String(createResult.error?.message ?? '');
+        if (createResult.status === 0 || createResult.status >= 500) {
+          throw new HttpError(502, 'Supabase Auth Admin could not create the account. Please retry in a moment.');
+        }
         if (!/already (?:been )?registered|already exists|email_exists|duplicate/i.test(message)) {
           throw new HttpError(400, 'The Auth account could not be created. Check the email and retry.');
         }
-        authUser = await findAuthUserByEmail(authAdmin, email);
+        authUser = await findAuthUserByEmail(supabaseUrl, serviceKey, email);
         if (!authUser) throw new HttpError(409, 'An Auth account already uses that email, but it could not be matched. Ask the project administrator to verify it.');
       }
 
@@ -207,7 +293,7 @@ Deno.serve(async (request: Request) => {
         _role: role,
         _new_auth_account: createdAuthUser,
       };
-      const { error: provisionError } = await userClient.rpc('provision_church_user', rpcArgs);
+      const { error: provisionError } = await churchRpc(supabaseUrl, anonKey, authorization, 'provision_church_user', rpcArgs);
       if (provisionError) {
         if (createdAuthUser) {
           return jsonResponse({
@@ -230,14 +316,14 @@ Deno.serve(async (request: Request) => {
       }, 200, origin);
     }
 
-    if (action === 'remove_access' || action === 'restore_access') {
+    if (requestData.action === 'remove_access' || requestData.action === 'restore_access') {
       const targetUserId = typeof requestData.userId === 'string' ? requestData.userId : '';
       if (!uuidPattern.test(targetUserId)) throw new HttpError(400, 'A valid church user is required.');
-      const rpcName = action === 'remove_access' ? 'deactivate_church_user' : 'reactivate_church_user';
-      const { error } = await userClient.rpc(rpcName, { _church_id: churchId, _user_id: targetUserId });
+      const rpcName = requestData.action === 'remove_access' ? 'deactivate_church_user' : 'reactivate_church_user';
+      const { error } = await churchRpc(supabaseUrl, anonKey, authorization, rpcName, { _church_id: churchId, _user_id: targetUserId });
       if (error) throw fromRpcError(error, 'The church user access could not be changed.');
       return jsonResponse({
-        message: action === 'remove_access'
+        message: requestData.action === 'remove_access'
           ? 'IHTCMS access was removed. The shared Supabase Auth account remains unchanged.'
           : 'IHTCMS access was restored.',
       }, 200, origin);
