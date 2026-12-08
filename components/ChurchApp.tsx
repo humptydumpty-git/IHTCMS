@@ -17,6 +17,7 @@ import { Sermons } from '@/components/modules/Sermons';
 import { Settings } from '@/components/modules/Settings';
 import { Visitors } from '@/components/modules/Visitors';
 import { Avatar } from '@/components/ui';
+import { ThemeToggleButton, useColorTheme } from '@/components/ThemeToggle';
 import { canAccess, canWrite, visibleModules } from '@/lib/permissions';
 import { createDemoState } from '@/lib/seed';
 import { dateOnly } from '@/lib/format';
@@ -62,6 +63,7 @@ export function ChurchApp() {
   const [activeRole, setActiveRole] = useState<Role>('admin');
   const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
   const [hydrated, setHydrated] = useState(false);
+  const { theme, toggleTheme } = useColorTheme();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -246,7 +248,7 @@ export function ChurchApp() {
   const welcomeDate = new Intl.DateTimeFormat('en-GH', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
 
   return (
-    <div className={`app-shell ${sidebarOpen ? 'sidebar-is-open' : ''}`}>
+    <div className={`app-shell ${sidebarOpen ? 'sidebar-is-open' : ''}`} data-theme={theme}>
       <div className="mobile-overlay" onClick={() => setSidebarOpen(false)} />
       <aside className="sidebar">
         <div className="brand-row"><div className="brand-icon"><Church size={21} strokeWidth={1.8} /></div><div className="brand-type"><strong>IHTCMS</strong><span>CHURCH MANAGEMENT</span></div><button className="sidebar-close icon-button" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={18} /></button></div>
@@ -270,6 +272,7 @@ export function ChurchApp() {
           <div className="topbar-right">
             <span className="today-chip"><CalendarDays size={14} /> {welcomeDate}</span>
             <button className="topbar-notice icon-button" onClick={() => navigate(canAccess(activeRole, 'announcements') ? 'announcements' : 'dashboard')} aria-label="Open announcements"><Bell size={17} /><i /></button>
+            <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
             <label className="role-preview"><span>Preview role</span><select value={activeRole} onChange={(event) => changeRole(event.target.value as Role)} aria-label="Preview role">{Object.entries(ROLE_LABELS).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><ChevronDown size={13} /></label>
             <div className="topbar-avatar-wrap"><Avatar name={actorName} size="sm" /><span className="avatar-online" /></div>
           </div>

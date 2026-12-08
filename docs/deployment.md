@@ -4,23 +4,25 @@
 
 - **Vercel:** project `ihtcms`, production alias `https://ihtcms.vercel.app`. Its existing Vercel SSO protection is intentionally unchanged.
 - **Supabase:** the user-selected existing ShopFloorPOS project. IHTCMS uses a separate `ihtcms` schema; the migrations do not alter existing `public` tables or Supabase Auth settings.
-- **Database:** three IHTCMS migrations are applied. They create 22 tables, 54 row-level security policies, audit/authorization functions, the requested member statuses, default finance categories, and default service templates. The `authenticator` role's `pgrst.db_schemas` setting now includes `public,graphql_public,ihtcms`.
-- **API exposure check:** Supabase reports the REST service healthy, but its health metadata still lists `public,graphql_public`. Treat effective `ihtcms` REST exposure as unverified until an authenticated browser/API test succeeds; do not onboard users or import data before confirming it.
-- **Auth:** public sign-up remains disabled and the existing shared Auth site URL/redirect configuration is unchanged. The initial church and confirmed Super Admin are provisioned in the live database; tenant/account identifiers are intentionally not recorded here. No member, visitor, attendance or financial records have been imported.
-- **Vercel environment:** the Supabase URL and browser-safe publishable key are configured for **Production only**. No service-role/secret key is in Vercel or the browser bundle.
+- **Database:** six IHTCMS migrations are applied. They create 22 tables, 54 row-level security policies, audit/authorization functions, the requested member statuses, default finance categories and service templates, tenant-scoped sign-in/password audit logging, role-checked user-administration RPCs and scoped access restoration. The `authenticator` role's `pgrst.db_schemas` setting includes `public,graphql_public,ihtcms`.
+- **User management:** JWT-verified Supabase Edge Function `ihtcms-user-admin` is active. It verifies active church roles, restricts account administration to a church Super Admin, uses its server-side service key only for Auth Admin operations, retains shared Auth identities when IHTCMS access is removed, and prevents removal of the last active Super Admin. IHTCMS table reads and changes use the caller's JWT through tenant-checked `ihtcms` RPCs; `service_role` has no schema/table grants and does not need them.
+- **Auth:** public sign-up remains disabled and the existing shared Auth site URL/redirect configuration is unchanged. The initial church and confirmed Super Admin are provisioned in the live database; identifiers are intentionally omitted from source control. No member, visitor, attendance or financial records have been imported. The user confirmed the live workspace opens and works; role-by-role security verification remains recommended.
+- **Vercel environment:** only the Supabase URL and browser-safe publishable key are configured in Vercel **Production**. No service-role/secret key is in Vercel, source control or browser code; the server-side Edge Function relies on Supabase's protected function secrets.
 
 The selected Supabase project is shared with ShopFloorPOS and other applications. The isolated schema reduces table/policy collisions, but Auth, database compute, backups and project-level settings remain shared. Do not change global Auth or API settings without considering those applications.
 
 ## First-time church setup
 
-The production app is invitation-only. A church must be provisioned and the first Super Admin must already exist in Supabase Auth before anyone can enter the workspace.
+The live In His Time Ministry workspace and its first Super Admin are already provisioned. The SQL bootstrap and role-provisioning examples below are retained only for a separately reviewed fresh deployment; do not rerun them against the existing church.
 
-1. In Supabase **Authentication → Users**, confirm the intended administrator already has an Auth account. If not, create/invite that user in the dashboard; do not enable public sign-up for the shared project.
-2. Replace the three example values in the SQL below with the confirmed church name, location and exact Auth email, then run it once in the Supabase SQL editor. It refuses to run if an IHTCMS church already exists. The church-insert triggers automatically add starter finance categories and service templates.
-3. Sign in at the Vercel URL. On the first sign-in, IHTCMS creates the user's own profile row; the initial administrator's profile and `super_admin` role are created by the bootstrap SQL.
-4. Create additional Auth users in the Supabase dashboard, then run the reviewed role-provisioning example below for each user. The current UI does not invite users or grant church roles.
+For the current workspace:
+
+1. Sign in at the SSO-protected Vercel URL with the assigned Supabase Auth identity. Public self-sign-up stays disabled.
+2. In **Settings → Church user access**, add a person with their intended church role. A new identity receives a strong temporary password shown once for secure handoff. No invitation email is sent. If the identity already exists in the shared Supabase Auth project, IHTCMS links it without changing that identity's password or other-app access.
+3. New IHTCMS-created identities must change the temporary password at first sign-in. Any signed-in user can later change it from the key icon in the top bar. Password changes update the shared Supabase Auth identity; only IHTCMS access/session state is church-scoped.
+4. To remove a person, use **Remove** in Church user access. This sets that church's role assignments inactive; it does not delete the global Auth identity or revoke that identity from other applications. The final active Super Admin cannot be removed. A periodic/focus check clears removed users from this IHTCMS browser session.
 5. In **Attendance → Service team assignments**, assign active Usher-role accounts to the service templates they serve. Usher check-ins are restricted to assigned services by RLS.
-6. Test each role using a separate account, including cross-church isolation, visitor conversion, pastoral-note privacy, finance privacy and unauthorized writes, before importing real data.
+6. Test each role using separate accounts, including cross-church isolation, visitor conversion, pastoral-note privacy, finance privacy and unauthorized writes before importing records.
 
 ```sql
 do $ihtcms_bootstrap$
@@ -127,9 +129,9 @@ NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
 ```
 
-Both are public browser configuration. A Supabase **service-role/secret key must never** be put in `NEXT_PUBLIC_` variables, browser code, source control or a client-facing deployment. Supabase RLS is the authorization boundary; the in-app role selector is only a preview among roles already assigned to that Auth user.
+Both are public browser configuration. A Supabase **service-role/secret key must never** be put in `NEXT_PUBLIC_` variables, browser code, source control or a Vercel deployment. The JWT-verified `ihtcms-user-admin` Edge Function uses the existing protected Supabase function secrets only for Auth Admin operations; its service key is not sent to the browser and is not granted access to the IHTCMS schema. Authenticated database reads/writes use the user's JWT, RLS for membership checks, and narrowly scoped SECURITY DEFINER RPCs for audited user changes. Supabase RLS remains the authorization boundary; the in-app role selector is only a preview among roles already assigned to that Auth user.
 
-The shared project's Supabase Auth configuration currently has public sign-up disabled and an existing site URL belonging to another application. IHTCMS uses password sign-in, so that global configuration was preserved. Password-reset and invitation flows are not yet part of the IHTCMS UI.
+The shared project's Supabase Auth configuration has public sign-up disabled and an existing site URL belonging to another application. IHTCMS uses password sign-in, so that global configuration was preserved. New IHTCMS accounts are created by the server function with a one-time temporary password; IHTCMS does not send invite emails. Signed-in users can change passwords, including the forced first-login change for new IHTCMS identities. Because the Supabase Auth project is shared, password changes update that shared identity. Locked-out users still need project-admin-assisted recovery.
 
 ## Migrations and verification
 
@@ -138,8 +140,11 @@ Applied migrations are tracked in Supabase history and their local filenames use
 - `supabase/migrations/20261208022206_initial_church_management.sql`
 - `supabase/migrations/20261208022216_add_requested_member_statuses.sql`
 - `supabase/migrations/20261208022641_add_attendance_service_setup.sql`
+- `supabase/migrations/20261208085440_add_security_event_logging.sql`
+- `supabase/migrations/20261208085941_add_user_management_rpcs.sql`
+- `supabase/migrations/20261208090207_scope_church_user_restore.sql`
 
-The schema was exercised in a local PGlite validation database, including RLS-protected writes, audit triggers, requested status values, default finance/service seeding and preservation of existing public tables. A read-only live PostgreSQL test using the confirmed Super Admin's authenticated role and JWT claims saw one church, one active role, four services and eight finance categories; it saw no member rows and rolled back without writes. Supabase REST health still reports only `public,graphql_public` even though the `authenticator` role setting includes `ihtcms`. Effective PostgREST access, actual browser sign-in and role-by-role browser tests remain pending; do not import real records until these checks pass. `npm run typecheck`, `npm run build` and `git diff --check` are the application checks.
+The `ihtcms-user-admin` Edge Function is deployed with JWT verification enabled; it uses server-side Auth Admin operations and tenant-scoped role checks. I verified the live database ACLs: `authenticated` has the required IHTCMS schema/table access and RPC execution; `service_role` has no IHTCMS schema/table access, as intended. A read-only simulated-JWT check returned the active Super Admin role and successfully listed the church user count through the deployed SECURITY DEFINER RPC. This validates the database authorization path, not a full browser-to-Edge-Function request. The live IHTCMS workspace was previously confirmed by the user to open and work. Manual end-to-end testing with newly provisioned accounts and role-specific browser checks remains recommended. The audit ledger contains existing sensitive-record triggers plus signed-in, password-change and Super Admin user-access events; event metadata excludes passwords, tokens and full private-row snapshots. The database remains without imported member, visitor, attendance or financial records. `npm run typecheck`, `npm run build`, a separate TypeScript check of the Deno function source and `git diff --check` are the local application checks.
 
 ## Backups, privacy and rollout
 

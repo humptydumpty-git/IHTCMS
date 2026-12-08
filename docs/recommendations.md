@@ -11,20 +11,22 @@ This plan follows the attached *Church Management System Analysis & Design Brief
 - A separate `ihtcms` schema with 22 tables, 54 RLS policies, tenant-scoped relations, audit triggers, restricted lookup/aggregate functions and safe visitor conversion.
 - The requested member statuses: Active, Inactive, Transferred, Deceased, Left, Dead, No more with us and Travelled.
 - Default finance categories and service templates on church provisioning; a Super Admin/Admin workflow to assign Ushers to service templates.
-- Green-and-gold church palette, CSV exports and responsive production sign-in/access/error screens.
+- Navy-blue and gold church palette, light/dark theme preference, slightly enlarged type/icons, CSV exports and responsive production sign-in/access/error screens.
+- Super Admin UI to create/add users, assign church roles, remove/restore IHTCMS access and protect the last active Super Admin; users must change generated temporary passwords at first sign-in and can change them later from the workspace.
+- JWT-verified Supabase Edge Function for Auth Admin operations, plus searchable/exportable audit access and sign-in, password and user-access audit events.
 - Fictional browser-local demo remains available only in local development without Supabase configuration. Production shows a setup notice rather than falling back to demo data.
 
 ### Remaining onboarding and rollout work
 
-The user selected an existing Supabase project shared with ShopFloorPOS. IHTCMS is isolated in its own schema and the existing public/GraphQL API schemas and Auth settings were preserved. The three IHTCMS migrations have been applied, and the Vercel production environment uses only a public publishable key. The Vercel project remains SSO-protected.
+The user selected an existing Supabase project shared with ShopFloorPOS. IHTCMS is isolated in its own schema; the existing public/GraphQL API schemas and shared Auth settings were preserved. Six IHTCMS migrations are applied, the JWT-verified `ihtcms-user-admin` Edge Function is active, and Vercel production uses only a public publishable key. Vercel SSO remains enabled.
 
-The initial church and confirmed Super Admin have been provisioned in the selected live Supabase project using the guarded procedure in `docs/deployment.md`; tenant and account identifiers are intentionally omitted from source control. No member, visitor, attendance or financial records have been imported. A read-only live PostgreSQL RLS simulation for the Super Admin succeeded, but effective PostgREST exposure, actual sign-in and role-by-role browser checks still need verification. Public self-sign-up, invitation/role management UI, password recovery, sermon storage, email/SMS delivery and ministry management screens are not included.
+The initial church and confirmed Super Admin are provisioned in the selected live project; identifiers are intentionally omitted from source control. The user confirmed the live baseline opens and works. No member, visitor, attendance or financial records have been imported. New user accounts, role-scoped access removal/restoration, first-login password changes, ongoing self-service password changes, audit access, and light/dark theme are implemented. Public sign-up, IHTCMS email invitations, locked-out user recovery, sermon media storage, email/SMS delivery and ministry management screens are not included. End-to-end role testing with newly provisioned accounts remains a rollout check.
 
 ## 2. Recommended architecture
 
 1. **Web app:** Next.js App Router / React. The route uses the browser-only demo locally and the Supabase-backed production app when configured; production has a fail-closed setup state.
-2. **Authentication:** Supabase Auth password sign-in with public sign-up disabled. The current shared project configuration was left unchanged; use dashboard-created/invited accounts and consider MFA for Super Admin, Pastor and Treasurer.
-3. **Backend and authorization:** the browser Supabase client uses only a publishable key; PostgreSQL RLS enforces church membership and write scope. Sensitive operations use narrow SECURITY DEFINER RPCs. Never trust the role selector as authorization and never ship a service-role key to the browser.
+2. **Authentication:** Supabase Auth password sign-in with public sign-up disabled. The shared project configuration is unchanged. Super Admins can create IHTCMS accounts through a JWT-verified Edge Function; new identities use a generated temporary password and are forced to change it at first sign-in. Consider MFA for Super Admin, Pastor and Treasurer. Password changes affect the shared Auth identity across any connected apps.
+3. **Backend and authorization:** the browser Supabase client uses only a publishable key; PostgreSQL RLS enforces church membership and write scope. Sensitive operations use narrow SECURITY DEFINER RPCs. The Edge Function uses its server-side service key only for Auth Admin calls; IHTCMS data mutations use the authenticated caller's JWT, and `service_role` has no direct IHTCMS schema/table grants. Never trust the role selector as authorization and never ship a service-role key to the browser.
 4. **Database:** PostgreSQL in the existing user-selected Supabase project, with IHTCMS objects isolated in `ihtcms`. Every church-owned row carries `church_id`; composite foreign keys and RLS enforce tenant boundaries. Consider a dedicated Supabase project later if separation, independent Auth or backup ownership becomes a priority.
 5. **Storage:** private Supabase Storage bucket for future sermon media, with signed URLs and size/type limits. Keep a media inventory and retention policy.
 6. **Hosting:** Vercel for the Next.js front end and Supabase for Auth/Postgres. The current production alias stays SSO-protected. Review data-region, latency, residency and recovery requirements before widening access.
@@ -52,7 +54,7 @@ The TypeScript `Member.notes` field remains for demo compatibility; production p
 
 | Role | Typical access | Write scope |
 | --- | --- | --- |
-| Super Admin | All modules and church configuration | All approved operations; cannot bypass database audit controls. User invitations/role provisioning remain an administrative procedure outside the UI. |
+| Super Admin | All modules, church configuration, user access and audit history | All approved operations; creates/assigns users and deactivates/restores church access through the secure Edge Function; cannot remove the last active Super Admin. |
 | Pastor / Leadership | Overview, member directory, attendance, programme, sermons, visitors, announcements and reports | Sermons, programme, visitor care, notices and restricted pastoral notes; month-level finance aggregates only, not the ledger |
 | Church Admin / Secretary | Members, attendance, programme, visitors, announcements and basic reports | Member operations, attendance, programme, visitor follow-up and notices |
 | Treasurer | Finance and reports; minimal member lookup for optional transaction links | Finance categories and transactions; no broad pastoral/member-note access |
@@ -67,7 +69,7 @@ This is a recommended baseline, not a substitute for local leadership decisions.
 ### Essential before first pilot
 
 - **Agree the operating model:** confirm church name/branches, who owns each module, service types, ministry names, membership states, consent language, reporting cadence and local currency.
-- **Identity and recovery:** use invitation-based staff accounts, MFA for privileged roles, least privilege, session expiry and a documented account-recovery path. Do not share accounts.
+- **Identity and recovery:** use named staff accounts created by a Super Admin, share temporary credentials securely, require first-login password changes, use MFA for privileged roles, least privilege and a documented locked-out recovery process. Do not share accounts. Password changes apply to the shared Supabase Auth identity.
 - **Privacy by design:** collect only what supports church operations or pastoral care; make optional fields genuinely optional; explain why phone/email is collected; define access, correction, export and deletion/retention processes. Review applicable Ghanaian data-protection obligations with qualified local advice before launch.
 - **Auditability:** keep finance/member changes attributable, timestamped and tamper-resistant. Avoid logging full notes, donor identities or phone numbers. For finance, preserve history through void/reversal rather than hard delete and consider a two-person monthly review.
 - **Data migration:** clean duplicate names/phone numbers and obtain leadership sign-off before importing spreadsheets. Pilot with fictional or anonymised records first.
@@ -91,7 +93,7 @@ Confirm local workflows, roles, service/campus needs, data retention and report 
 
 ### Phase 1 — MVP production hardening
 
-Finish the first church/Super Admin bootstrap, verify PostgREST schema exposure, and test sign-in and RLS using separate accounts for every role and a second test tenant. Add invitation, role-provisioning and password-recovery workflows through a trusted server-side/admin path. Run import/export and backup-restore tests; train an Admin, Usher and Treasurer; pilot with anonymised data before a small live cohort.
+The first church/Super Admin bootstrap, tenant-scoped user administration and password self-service are implemented. Verify sign-in and RLS using separate accounts for every role and a second test tenant, and manually exercise new-user creation, forced password change, access removal/restoration and last-Super-Admin protection. Password recovery for locked-out users still needs a documented project-admin workflow. Run import/export and backup-restore tests; train an Admin, Usher and Treasurer; pilot with anonymised data before a small live cohort.
 
 ### Phase 2 — recommended additions
 
@@ -105,13 +107,15 @@ Add event RSVP and capacity, sermon media storage, volunteer rosters, and (only 
 
 - [x] IHTCMS is isolated in the user-selected existing Supabase project; shared Auth/database/backup implications are documented. Consider a dedicated project later if independent ownership or recovery is required.
 - [x] Version-tracked IHTCMS migrations are applied; the schema is isolated from existing `public` tables and existing API schemas were retained.
-- [ ] Confirm live PostgREST API access to `ihtcms` while retaining `public` and `graphql_public` before onboarding users.
-- [x] First church and Super Admin bootstrapped; no service-role secret in the browser.
+- [x] Live IHTCMS browser access to the `ihtcms` schema was confirmed by the user; shared `public` and `graphql_public` API schemas were retained.
+- [x] First church and Super Admin bootstrapped; no service-role secret in the browser or Vercel.
 - [x] Supabase public sign-up remains disabled and Vercel production has only the URL and publishable key.
-- [ ] Sign-in, invitations, MFA and account recovery tested. Invitation, MFA and recovery UI are not currently included.
+- [x] Super Admin user administration, first-login password change, ongoing password change, IHTCMS access removal/restoration and last-Super-Admin guard are implemented through a JWT-verified server function.
+- [ ] Manually test user creation, temporary-password handoff, forced password change, removal/restoration and last-Super-Admin protection with separate accounts. Invitation email, MFA and locked-out recovery UI are not included.
 - [ ] RLS tests pass for all roles and two separate church tenants, including attempted cross-tenant reads/writes.
 - [ ] Pastor-note, Treasurer lookup and Usher assigned-service boundaries are verified with live test accounts.
-- [ ] Audit events are verified for critical writes and contain no sensitive values.
+- [x] Audit-event triggers and account/security logging are implemented without recording passwords or tokens.
+- [ ] Verify every expected audit event with live test accounts and confirm sensitive values are absent.
 - [ ] Backups, retention and a successful restore drill are documented.
 - [ ] Privacy notice, consent, data-retention, incident-response and data-export procedures are approved.
 - [ ] Pilot users are trained; finance totals reconciled; paper/spreadsheet fallback is available.

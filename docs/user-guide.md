@@ -2,9 +2,26 @@
 
 ## Production access
 
-Open the SSO-protected Vercel deployment and sign in with the Supabase Auth account assigned to your church. Public self-sign-up is disabled. If your account is not provisioned, contact the church Super Admin; the current app does not invite users or grant church roles.
+Open the SSO-protected Vercel deployment and sign in with the Supabase Auth account assigned to your church. Public self-sign-up is disabled. If you do not have an account, ask the church Super Admin to add you in **Settings → Church user access**.
+
+New accounts created by IHTCMS use a one-time temporary password. At your first sign-in, you must choose a new password before entering the workspace. Signed-in users can change their password any time using the key icon in the top bar. This updates the Supabase Auth identity, so the new password may also apply to other connected apps that use that same identity. If you are locked out, contact the system administrator; self-service password recovery is not included yet.
 
 In production, records are read from and written to Supabase. Database row-level security—not a browser selector—enforces church membership, member/visitor permissions, finance restrictions, pastoral-note privacy and assigned usher services. The top-right **Role** selector only previews roles already assigned to your signed-in account. The Vercel deployment remains SSO-protected.
+
+## Super Admin: manage church users
+
+1. Open **Settings → Church user access** and choose **Add user**.
+2. Enter the person's name and email, then select their church role. A new Auth account is created with a strong temporary password. The password is shown once; copy it and share it securely with the intended user. IHTCMS does not send invitation emails.
+3. If the email already exists in the shared Supabase Auth project, IHTCMS links that identity to the church role without changing its password or access to other applications.
+4. Use **Remove** to deactivate the person's IHTCMS access. This does not delete the shared Auth account or affect other apps. Access can be restored later. The final active Super Admin cannot be removed, and an administrator cannot remove their own access from this screen.
+
+The app checks church membership when loading data and periodically while open. A removed account is signed out of this IHTCMS browser when its inactive role is detected; the global Supabase identity is retained.
+
+## Audit and account security
+
+**Settings → Audit & security log** shows the latest audit events available to the signed-in Super Admin. Search the activity and export the visible results to CSV. Sensitive record changes, user access changes, sign-ins and password changes are logged with actor, time and summary. Passwords, temporary passwords, access tokens and full private-row snapshots are not recorded.
+
+Use the sun/moon button in the top bar to switch between light and dark mode. The preference is stored in the current browser.
 
 ## Getting oriented in the local demo
 
@@ -79,4 +96,4 @@ In production, the selector only switches among roles already assigned to your s
 | Ministry Leader | Programme items for assigned ministries and published announcements |
 | Viewer | Read-only overview, programme, sermons, published announcements and reports |
 
-Database row-level security is authoritative; hiding buttons is not a security boundary. The current app does not include user invitation or role-provisioning screens, so an authorized administrator must provision accounts and roles through a trusted workflow.
+Database row-level security is authoritative; hiding buttons is not a security boundary. User provisioning is available to a church Super Admin through the protected user-management service. IHTCMS uses only narrow role-checked RPCs for user-role changes; the shared Supabase Auth identity remains intact when church access is removed.

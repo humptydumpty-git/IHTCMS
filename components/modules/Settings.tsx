@@ -1,24 +1,27 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { ArrowDownToLine, Check, Database, KeyRound, RotateCcw, ShieldCheck, Sparkles, UsersRound } from 'lucide-react';
+import { ArrowDownToLine, Check, Database, Download, KeyRound, RotateCcw, Search, ShieldCheck, Sparkles, UsersRound } from 'lucide-react';
 import { downloadCsv } from '@/lib/csv';
 import { formatDate, timeAgo } from '@/lib/format';
 import { canAccess, canWrite } from '@/lib/permissions';
 import { ROLE_LABELS } from '@/lib/types';
 import type { ChurchProfile, ChurchState, ModuleKey, Role } from '@/lib/types';
+import type { IhtcmsSupabaseClient } from '@/lib/supabase';
 import { Button, Field, Modal, PageHeading, Panel, StatusBadge } from '@/components/ui';
+import { UserManagement } from '@/components/modules/UserManagement';
 
 const modules: Array<{ key: ModuleKey; label: string }> = [
   { key: 'dashboard', label: 'Dashboard' }, { key: 'members', label: 'Members' }, { key: 'attendance', label: 'Attendance' }, { key: 'programme', label: 'Programme' }, { key: 'finance', label: 'Finance' }, { key: 'sermons', label: 'Sermons' }, { key: 'visitors', label: 'Visitors' }, { key: 'announcements', label: 'Announcements' }, { key: 'reports', label: 'Reports' }, { key: 'settings', label: 'Settings' },
 ];
 const roles = Object.keys(ROLE_LABELS) as Role[];
 
-export function Settings({ state, role, onSaveProfile, onReset, mode = 'demo' }: { state: ChurchState; role: Role; onSaveProfile: (profile: ChurchProfile) => void | Promise<void>; onReset: () => void; mode?: 'demo' | 'production' }) {
+export function Settings({ state, role, onSaveProfile, onReset, mode = 'demo', client, churchId, currentUserId, onRefresh }: { state: ChurchState; role: Role; onSaveProfile: (profile: ChurchProfile) => void | Promise<void>; onReset: () => void; mode?: 'demo' | 'production'; client?: IhtcmsSupabaseClient; churchId?: string; currentUserId?: string; onRefresh?: () => void | Promise<void> }) {
   const [profile, setProfile] = useState<ChurchProfile>(state.profile);
   const [showReset, setShowReset] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [auditSearch, setAuditSearch] = useState('');
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSaved(false);
@@ -35,6 +38,13 @@ export function Settings({ state, role, onSaveProfile, onReset, mode = 'demo' }:
     const rows = [[`IHTCMS ${mode === 'demo' ? 'demo' : 'production'} inventory`, new Date().toISOString()], ['Data section', 'Record count'], ...Object.entries(state).filter(([, value]) => Array.isArray(value)).map(([key, value]) => [key, (value as unknown[]).length])];
     downloadCsv('ihtcms-data-inventory.csv', rows);
   };
+  const auditRows = [...state.auditLogs]
+    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+    .filter((entry) => `${entry.actorName} ${entry.actorRole} ${entry.action} ${entry.entity} ${entry.summary}`.toLowerCase().includes(auditSearch.trim().toLowerCase()));
+  const exportAudit = () => downloadCsv('ihtcms-audit-log.csv', [
+    ['Occurred at', 'Actor', 'Role', 'Action', 'Record type', 'Summary'],
+    ...auditRows.map((entry) => [entry.occurredAt, entry.actorName, ROLE_LABELS[entry.actorRole], entry.action, entry.entity, entry.summary]),
+  ]);
 
   return (
     <div className="module-page">
@@ -56,14 +66,20 @@ export function Settings({ state, role, onSaveProfile, onReset, mode = 'demo' }:
           <div className="settings-button-row"><Button variant="secondary" onClick={exportBackup}><ArrowDownToLine size={15} /> Export data inventory</Button>{mode === 'demo' && <Button variant="danger" onClick={() => setShowReset(true)}><RotateCcw size={15} /> Reset demo data</Button>}</div>
         </Panel>
 
+        {mode === 'production' && role === 'super_admin' && client && churchId && currentUserId && <UserManagement client={client} churchId={churchId} currentUserId={currentUserId} onRefresh={onRefresh} />}
+
         <Panel title="Role access overview" subtitle="Suggested access boundaries from the analysis brief" className="role-matrix-panel">
           <div className="role-matrix-scroll"><table className="role-matrix"><thead><tr><th>Role</th>{modules.map((module) => <th key={module.key}>{module.label}</th>)}</tr></thead><tbody>{roles.map((item) => <tr key={item}><th>{ROLE_LABELS[item]}</th>{modules.map((module) => <td key={module.key}><span className={`role-cell ${canAccess(item, module.key) ? (canWrite(item, module.key) ? 'write' : 'read') : 'none'}`}>{canAccess(item, module.key) ? canWrite(item, module.key) ? 'Edit' : 'View' : '—'}</span></td>)}</tr>)}</tbody></table></div>
           <div className="role-matrix-legend"><span><i className="write-dot" /> Edit / manage</span><span><i className="read-dot" /> Read-only</span><span><i className="none-dot" /> No access</span></div>
           <p className="matrix-note">{mode === 'demo' ? "Ministry leaders should only see their assigned ministry's activities once group-level access is implemented. Usher service assignment is not enforced in this demo." : 'Database row-level security enforces church membership, finance privacy, pastoral-note access and assigned usher services.'}</p>
         </Panel>
 
-        <Panel title="Recent audit activity" subtitle={mode === 'demo' ? 'Critical demo actions are recorded locally' : 'Sensitive writes and workspace activity are retained in Supabase'} action={<span className="upcoming-count">{state.auditLogs.length} entries</span>}>
-          <div className="audit-list">{[...state.auditLogs].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 7).map((entry) => <div className="audit-row" key={entry.id}><span className="audit-mark"><Sparkles size={13} /></span><div><strong>{entry.summary}</strong><small>{entry.actorName} · {entry.action} {entry.entity.toLowerCase()}</small></div><span className="audit-time" title={formatDate(entry.occurredAt.slice(0, 10))}>{timeAgo(entry.occurredAt)}</span></div>)}</div>
+        <Panel title="Audit & security log" subtitle={mode === 'demo' ? 'Fictional activity is stored locally in this demo.' : 'Recent church activity, security events and sensitive record changes.'} className="audit-panel" action={<div className="audit-panel-actions"><span className="upcoming-count">{auditRows.length} entries</span><Button variant="secondary" size="sm" onClick={exportAudit} disabled={!auditRows.length}><Download size={14} /> Export CSV</Button></div>}>
+          <div className="audit-toolbar"><label className="audit-search"><Search size={15} /><input value={auditSearch} onChange={(event) => setAuditSearch(event.target.value)} placeholder="Search activity, person or record" aria-label="Search audit log" /></label><span>Showing the latest {state.auditLogs.length} events available to your role</span></div>
+          <div className="audit-table-scroll"><table className="data-table audit-data-table"><thead><tr><th>Time</th><th>Actor</th><th>Event</th><th>Record</th><th>Summary</th></tr></thead><tbody>
+            {auditRows.map((entry) => <tr key={entry.id}><td title={formatDate(entry.occurredAt.slice(0, 10))}>{timeAgo(entry.occurredAt)}</td><td>{entry.actorName}<small>{ROLE_LABELS[entry.actorRole]}</small></td><td><span className="audit-action-chip">{entry.action}</span></td><td>{entry.entity}</td><td>{entry.summary}</td></tr>)}
+          </tbody></table>{!auditRows.length && <div className="user-management-empty">{state.auditLogs.length ? 'No audit entries match this search.' : 'No activity has been recorded yet.'}</div>}</div>
+          <p className="audit-privacy-note"><ShieldCheck size={14} /> Audit entries contain action summaries only; passwords and authentication tokens are never stored.</p>
         </Panel>
       </div>
       <div className="settings-bottom-note"><UsersRound size={15} /><span>Before rollout: confirm who owns member records, define a retention policy and train users on role boundaries.</span></div>
