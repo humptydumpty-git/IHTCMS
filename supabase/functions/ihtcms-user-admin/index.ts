@@ -2,7 +2,18 @@ const allowedRoles = new Set([
   'super_admin', 'pastor', 'admin', 'treasurer', 'usher', 'ministry_leader', 'viewer',
 ]);
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function isValidEmail(email: string): boolean {
+  if (!email || email.length > 254 || [...email].some((character) => character.trim() === '')) return false;
+  const parts = email.split('@');
+  if (parts.length !== 2 || !parts[0] || !parts[1] || parts[0].length > 64) return false;
+  const [localPart, domain] = parts;
+  if (localPart.startsWith('.') || localPart.endsWith('.') || localPart.includes('..')) return false;
+  const labels = domain.split('.');
+  return labels.length > 1 && labels.every((label) =>
+    label.length > 0 && label.length <= 63 && !label.startsWith('-') && !label.endsWith('-')
+  );
+}
 const requestTimeoutMs = 12_000;
 
 type ApiResult<T> = { data: T | null; error: any | null; status: number };
@@ -18,7 +29,12 @@ class HttpError extends Error {
 function allowedOrigin(origin: string | null): string | null {
   if (!origin) return null;
   if (origin === 'https://ihtcms.vercel.app' || origin === 'http://localhost:3000' || origin === 'http://127.0.0.1:3000') return origin;
-  if (/^https:\/\/ihtcms-[a-z0-9-]+\.vercel\.app$/i.test(origin)) return origin;
+  const previewPrefix = 'https://ihtcms-';
+  const previewSuffix = '.vercel.app';
+  if (origin.startsWith(previewPrefix) && origin.endsWith(previewSuffix)) {
+    const deployment = origin.slice(previewPrefix.length, -previewSuffix.length);
+    if (deployment && /^[a-z0-9-]+$/i.test(deployment)) return origin;
+  }
   return null;
 }
 
@@ -83,7 +99,9 @@ async function requestJson<T>(url: string, init: RequestInit): Promise<ApiResult
 }
 
 function baseUrl(supabaseUrl: string): string {
-  return supabaseUrl.replace(/\/+$/, '');
+  let normalized = supabaseUrl;
+  while (normalized.endsWith('/')) normalized = normalized.slice(0, -1);
+  return normalized;
 }
 
 function normalizeAuthUser(value: any): any | null {
@@ -141,7 +159,7 @@ async function churchRpc<T>(
 function fromRpcError(error: any, fallback: string): HttpError {
   const message = String(error?.message ?? '');
   const code = String(error?.code ?? '');
-  const status = code === '42501' ? 403 : code === 'P0002' ? 404 : code === '23514' ? 409 : code === '22023' ? 400 : 502;
+  const status = code === '42501' ? 403 : code === 'P0002' ? 404 : (code === '23514' || code === '23505') ? 409 : code === '22023' ? 400 : 502;
   return new HttpError(status, message || fallback);
 }
 
@@ -168,8 +186,11 @@ Deno.serve(async (request: Request) => {
 
   try {
     const authorization = request.headers.get('Authorization') ?? '';
-    const tokenMatch = authorization.match(/^Bearer\s+(.+)$/i);
-    if (!tokenMatch) throw new HttpError(401, 'A valid signed-in IHTCMS account is required.');
+    const normalizedAuthorization = authorization.trim();
+    const token = normalizedAuthorization.slice(0, 7).toLowerCase() === 'bearer '
+      ? normalizedAuthorization.slice(7).trim()
+      : '';
+    if (!token) throw new HttpError(401, 'A valid signed-in IHTCMS account is required.');
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY');
@@ -181,7 +202,7 @@ Deno.serve(async (request: Request) => {
     // the Edge gateway's verify_jwt flag (which must permit OPTIONS requests).
     const { data: authData, error: authError, status: authStatus } = await requestJson<any>(`${projectUrl}/auth/v1/user`, {
       method: 'GET',
-      headers: apiHeaders(anonKey, `Bearer ${tokenMatch[1]}`),
+      headers: apiHeaders(anonKey, `Bearer ${token}`),
     });
     if (authError || !authData?.id) {
       if (authStatus === 0 || authStatus >= 500) throw new HttpError(502, 'Supabase Auth could not verify your sign-in. Please retry.');
@@ -238,22 +259,30 @@ Deno.serve(async (request: Request) => {
     if (requestData.action === 'list_users') {
       const { data, error } = await churchRpc<any[]>(supabaseUrl, anonKey, authorization, 'list_church_users', { _church_id: churchId });
       if (error) throw fromRpcError(error, 'Church user details could not be loaded.');
-      const userMap = new Map<string, { id: string; email: string; fullName: string; roles: Array<{ role: string; isActive: boolean }> }>();
+      const userMap = new Map<string, { id: string; email: string; username: string; firstName: string; lastName: string; roles: Array<{ role: string; isActive: boolean }> }>();
       for (const row of data ?? []) {
         const userId = String(row.user_id);
-        const current = userMap.get(userId) ?? { id: userId, email: String(row.email ?? ''), fullName: String(row.full_name ?? ''), roles: [] };
+        const current = userMap.get(userId) ?? {
+          id: userId, email: String(row.email ?? ''), username: String(row.username ?? ''),
+          firstName: String(row.first_name ?? ''), lastName: String(row.last_name ?? ''), roles: [],
+        };
         current.roles.push({ role: String(row.role), isActive: Boolean(row.is_active) });
         userMap.set(userId, current);
       }
-      return jsonResponse({ users: [...userMap.values()].sort((a, b) => a.fullName.localeCompare(b.fullName)) }, 200, origin);
+      const compareUsers = (a: { firstName: string; lastName: string; username: string; email: string }, b: { firstName: string; lastName: string; username: string; email: string }) =>
+        a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName) || a.username.localeCompare(b.username) || a.email.localeCompare(b.email);
+      return jsonResponse({ users: [...userMap.values()].sort(compareUsers) }, 200, origin);
     }
 
     if (requestData.action === 'create_user') {
       const email = typeof requestData.email === 'string' ? requestData.email.trim().toLowerCase() : '';
-      const fullName = typeof requestData.fullName === 'string' ? requestData.fullName.trim() : '';
+      const username = typeof requestData.username === 'string' ? requestData.username.trim() : '';
+      const firstName = typeof requestData.firstName === 'string' ? requestData.firstName.trim() : '';
+      const lastName = typeof requestData.lastName === 'string' ? requestData.lastName.trim() : '';
       const role = typeof requestData.role === 'string' ? requestData.role : '';
-      if (!emailPattern.test(email) || email.length > 254) throw new HttpError(400, 'Enter a valid email address.');
-      if (!fullName || fullName.length > 120) throw new HttpError(400, 'Enter a name of up to 120 characters.');
+      if (!isValidEmail(email)) throw new HttpError(400, 'Enter a valid email address.');
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,29}$/.test(username)) throw new HttpError(400, 'Choose a username with 3–30 letters, numbers, dots, underscores or hyphens.');
+      if (!firstName || firstName.length > 80 || !lastName || lastName.length > 80) throw new HttpError(400, 'Enter a first name and a last name of up to 80 characters each.');
       if (!allowedRoles.has(role)) throw new HttpError(400, 'Choose a valid church role.');
       if (role === 'super_admin' && !isSuperAdmin) throw new HttpError(403, 'Only a Super Admin may grant Super Admin access.');
       if (!serviceKey) throw new HttpError(503, 'Supabase Auth Admin is not configured.');
@@ -265,7 +294,7 @@ Deno.serve(async (request: Request) => {
         email,
         password: temporaryPassword,
         email_confirm: true,
-        user_metadata: { full_name: fullName },
+        user_metadata: { username, first_name: firstName, last_name: lastName },
         app_metadata: { ihtcms_password_change_required: true },
       });
       const createdUser = createResult.error ? null : normalizeAuthUser(createResult.data);
@@ -289,7 +318,9 @@ Deno.serve(async (request: Request) => {
         _church_id: churchId,
         _user_id: authUser.id,
         _email: authUser.email ?? email,
-        _full_name: fullName,
+        _username: username,
+        _first_name: firstName,
+        _last_name: lastName,
         _role: role,
         _new_auth_account: createdAuthUser,
       };
@@ -307,7 +338,7 @@ Deno.serve(async (request: Request) => {
       }
 
       return jsonResponse({
-        user: { id: authUser.id, email: authUser.email ?? email, fullName, roles: [{ role, isActive: true }] },
+        user: { id: authUser.id, email: authUser.email ?? email, username, firstName, lastName, roles: [{ role, isActive: true }] },
         initialPassword: temporaryPassword,
         createdAuthUser,
         message: createdAuthUser
