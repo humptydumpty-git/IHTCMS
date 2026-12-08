@@ -10,6 +10,7 @@ import { Announcements } from '@/components/modules/Announcements';
 import { Attendance } from '@/components/modules/Attendance';
 import { Dashboard } from '@/components/modules/Dashboard';
 import { Finance } from '@/components/modules/Finance';
+import { Governance } from '@/components/modules/Governance';
 import { Inventory } from '@/components/modules/Inventory';
 import { Members } from '@/components/modules/Members';
 import { Programme } from '@/components/modules/Programme';
@@ -46,15 +47,16 @@ const navItems: Array<{ key: ModuleKey; label: string; icon: typeof LayoutDashbo
   { key: 'visitors', label: 'Visitors', icon: UserRoundPlus, group: 'community' },
   { key: 'announcements', label: 'Announcements', icon: Megaphone, group: 'community' },
   { key: 'inventory', label: 'Inventory', icon: Box, group: 'community' },
-    { key: 'reports', label: 'Reports', icon: BarChart3, group: 'workspace' },
-    { key: 'users', label: 'Church users', icon: ShieldCheck, group: 'workspace' },
-    { key: 'settings', label: 'Settings', icon: Settings2, group: 'workspace' },
+  { key: 'reports', label: 'Reports', icon: BarChart3, group: 'workspace' },
+  { key: 'governance', label: 'Governance', icon: BookOpen, group: 'workspace' },
+  { key: 'users', label: 'Church users', icon: ShieldCheck, group: 'workspace' },
+  { key: 'settings', label: 'Settings', icon: Settings2, group: 'workspace' },
 ];
 const titleFor: Record<ModuleKey, string> = {
-  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', inventory: 'Physical inventory', reports: 'Reports', settings: 'Settings', users: 'Church users',
+  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', inventory: 'Physical inventory', reports: 'Reports', governance: 'Governance', settings: 'Settings', users: 'Church users',
 };
 const noticeText: Record<ModuleKey, string> = {
-  dashboard: 'A steady rhythm of care, service and connection.', members: 'Member record saved.', attendance: 'Attendance record updated.', programme: 'Programme updated.', finance: 'Finance entry saved.', sermons: 'Sermon archive updated.', visitors: 'Visitor follow-up updated.', announcements: 'Noticeboard updated.', inventory: 'Inventory record saved.', reports: 'Report ready.', settings: 'Workspace settings updated.', users: 'Demo account management is not connected to Supabase Auth.',
+  dashboard: 'A steady rhythm of care, service and connection.', members: 'Member record saved.', attendance: 'Attendance record updated.', programme: 'Programme updated.', finance: 'Finance entry saved.', sermons: 'Sermon archive updated.', visitors: 'Visitor follow-up updated.', announcements: 'Noticeboard updated.', inventory: 'Inventory record saved.', reports: 'Report ready.', governance: 'Shared church governance documents.', settings: 'Workspace settings updated.', users: 'Demo account management is not connected to Supabase Auth.',
 };
 
 function makeAudit(state: ChurchState, role: Role, action: string, entity: string, entityId: string, summary: string): ChurchState['auditLogs'] {
@@ -293,6 +295,7 @@ export function ChurchApp() {
     announcements: <Announcements state={state} canEdit={canWrite(activeRole, 'announcements')} actorName={actorName} onSave={saveAnnouncement} onStatusChange={changeAnnouncementStatus} />,
     inventory: <Inventory state={state} canEdit={canWrite(activeRole, 'inventory')} onSave={saveInventoryItem} />,
     reports: <Reports state={state} role={activeRole} />,
+    governance: <Governance />,
     settings: <Settings state={state} role={activeRole} onSaveProfile={saveProfile} onReset={resetDemo} />,
     users: <div className="module-page"><PageHeading eyebrow="DEMO ONLY" title="Church user access" description="This browser-only preview cannot create or deactivate Supabase accounts." /><Panel title="Live account management" subtitle="Use the authenticated IHTCMS workspace to manage real church access."><p>Production user administration is secured by your active church role. Admins and Super Admins can add users and deactivate non-Super-Admin access; only a Super Admin may grant or manage Super Admin access.</p></Panel></div>,
   };
