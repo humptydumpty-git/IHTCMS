@@ -1,10 +1,10 @@
 import type { ModuleKey, Role } from './types';
 
 const readableModules: Record<Role, ModuleKey[]> = {
-  super_admin: ['dashboard', 'members', 'attendance', 'programme', 'finance', 'sermons', 'visitors', 'announcements', 'reports', 'settings', 'users'],
-  pastor: ['dashboard', 'members', 'attendance', 'programme', 'sermons', 'visitors', 'announcements', 'reports'],
-  admin: ['dashboard', 'members', 'attendance', 'programme', 'visitors', 'announcements', 'reports', 'users'],
-  treasurer: ['dashboard', 'finance', 'reports'],
+  super_admin: ['dashboard', 'members', 'attendance', 'programme', 'finance', 'sermons', 'visitors', 'announcements', 'inventory', 'reports', 'settings', 'users'],
+  pastor: ['dashboard', 'members', 'attendance', 'programme', 'sermons', 'visitors', 'announcements', 'inventory', 'reports'],
+  admin: ['dashboard', 'members', 'attendance', 'programme', 'visitors', 'announcements', 'inventory', 'reports', 'users'],
+  treasurer: ['dashboard', 'finance', 'inventory', 'reports'],
   usher: ['dashboard', 'attendance'],
   ministry_leader: ['dashboard', 'programme', 'announcements'],
   viewer: ['dashboard', 'programme', 'sermons', 'announcements', 'reports'],
@@ -19,6 +19,7 @@ const writableRoles: Record<ModuleKey, Role[]> = {
   sermons: ['super_admin', 'pastor', 'admin'],
   visitors: ['super_admin', 'admin', 'pastor'],
   announcements: ['super_admin', 'admin', 'pastor'],
+  inventory: ['super_admin', 'admin', 'treasurer'],
   reports: [],
   settings: ['super_admin'],
   users: ['super_admin', 'admin'],

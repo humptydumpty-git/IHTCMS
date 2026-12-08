@@ -7,7 +7,7 @@ import { ROLE_LABELS, type Role } from '@/lib/types';
 import type { IhtcmsSupabaseClient } from '@/lib/supabase';
 
 type ManagedRole = { role: Role; isActive: boolean };
-type ManagedUser = { id: string; email: string; fullName: string; roles: ManagedRole[] };
+type ManagedUser = { id: string; email: string; username?: string; firstName?: string; lastName?: string; roles: ManagedRole[] };
 type UserAdminResponse = {
   users?: ManagedUser[];
   user?: ManagedUser;
@@ -50,7 +50,9 @@ export function UserManagement({ client, churchId, currentUserId, role, onRefres
   const [showCredential, setShowCredential] = useState(false);
   const [pendingRemoval, setPendingRemoval] = useState<ManagedUser | null>(null);
   const [email, setEmail] = useState('');
-  const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [newRole, setNewRole] = useState<Role>('viewer');
   const [temporaryPassword, setTemporaryPassword] = useState('');
   const [createdMessage, setCreatedMessage] = useState('');
@@ -94,9 +96,11 @@ export function UserManagement({ client, churchId, currentUserId, role, onRefres
     setTemporaryPassword('');
     setCopied(false);
     try {
-      const result = await invoke({ action: 'create_user', email: email.trim(), fullName: fullName.trim(), role: newRole });
+      const result = await invoke({ action: 'create_user', email: email.trim(), username: username.trim(), firstName: firstName.trim(), lastName: lastName.trim(), role: newRole });
       setEmail('');
-      setFullName('');
+      setUsername('');
+      setFirstName('');
+      setLastName('');
       setShowCreate(false);
       setCreatedMessage(result.message || 'The IHTCMS user access was added.');
       if (typeof result.initialPassword === 'string' && result.initialPassword) {
@@ -138,7 +142,11 @@ export function UserManagement({ client, churchId, currentUserId, role, onRefres
     }
   };
 
-  const sortedUsers = [...users].sort((a, b) => a.fullName.localeCompare(b.fullName));
+  const sortedUsers = [...users].sort((a, b) =>
+    (a.lastName ?? '').localeCompare(b.lastName ?? '')
+    || (a.firstName ?? '').localeCompare(b.firstName ?? '')
+    || (a.username ?? '').localeCompare(b.username ?? '')
+    || a.email.localeCompare(b.email));
 
   return (
     <>
@@ -153,7 +161,7 @@ export function UserManagement({ client, churchId, currentUserId, role, onRefres
         {loading ? <div className="user-management-empty">Loading church access…</div> : sortedUsers.length === 0 ? <div className="user-management-empty">No IHTCMS user roles are assigned yet.</div> : (
           <div className="managed-users-scroll">
             <table className="data-table managed-users-table">
-              <thead><tr><th>Person</th><th>Assigned role(s)</th><th>Access</th><th>Action</th></tr></thead>
+              <thead><tr><th>First name</th><th>Last name</th><th>Username / email</th><th>Assigned role(s)</th><th>Access</th><th>Action</th></tr></thead>
               <tbody>{sortedUsers.map((user) => {
                 const isActive = user.roles.some((item) => item.isActive);
                 const hasActiveSuperAdminRole = user.roles.some((item) => item.role === 'super_admin' && item.isActive);
@@ -161,12 +169,14 @@ export function UserManagement({ client, churchId, currentUserId, role, onRefres
                 const mayChangeAccess = isSuperAdmin || !hasActiveSuperAdminRole;
                 const mayRestoreAccess = isSuperAdmin || !hasInactiveSuperAdminRole;
                 return <tr key={user.id}>
-                  <td><strong>{user.fullName || 'IHTCMS user'}</strong><small>{user.email}</small></td>
+                  <td>{user.firstName || <span className="muted">Not set</span>}</td>
+                  <td>{user.lastName || <span className="muted">Not set</span>}</td>
+                  <td className="managed-user-account"><strong>{user.username || 'Username not set'}</strong><small>{user.email}</small></td>
                   <td><div className="managed-role-list">{user.roles.map((item) => <span className={`managed-role-chip ${item.isActive ? '' : 'is-inactive'}`} key={`${item.role}-${item.isActive}`}>{ROLE_LABELS[item.role]}</span>)}</div></td>
                   <td><StatusBadge tone={isActive ? 'connected' : 'inactive'}>{isActive ? 'Active' : 'Removed'}</StatusBadge></td>
                   <td className="managed-user-action-cell">{isActive
                     ? mayChangeAccess
-                      ? <Button variant="danger" size="sm" disabled={working || user.id === currentUserId} title={user.id === currentUserId ? 'You cannot remove your own access here.' : `Remove ${user.fullName || user.email} from this church workspace`} onClick={() => setPendingRemoval(user)}><UserRoundX size={14} /> Remove</Button>
+                      ? <Button variant="danger" size="sm" disabled={working || user.id === currentUserId} title={user.id === currentUserId ? 'You cannot remove your own access here.' : `Remove ${user.username || user.email} from this church workspace`} onClick={() => setPendingRemoval(user)}><UserRoundX size={14} /> Remove</Button>
                       : <span className="managed-admin-marker">Super Admin access protected</span>
                     : mayRestoreAccess
                       ? <Button variant="soft" size="sm" disabled={working} onClick={() => void updateAccess(user, 'restore_access')}><UserRoundCheck size={14} /> Restore</Button>
@@ -183,7 +193,8 @@ export function UserManagement({ client, churchId, currentUserId, role, onRefres
 
       <Modal open={showCreate} title="Add a church user" description="Grant this person an IHTCMS account and a church role." onClose={() => { if (!working) setShowCreate(false); }} size="sm" footer={<><Button variant="secondary" disabled={working} onClick={() => setShowCreate(false)}>Cancel</Button><Button type="submit" form="add-church-user-form" disabled={working}><UserPlus size={15} />{working ? 'Adding user…' : 'Add user'}</Button></>}>
         <form id="add-church-user-form" className="user-create-form" onSubmit={createUser}>
-          <Field label="Full name" required><input autoComplete="name" value={fullName} onChange={(event) => setFullName(event.target.value)} maxLength={120} required /></Field>
+          <Field label="Username" required hint="A display username; sign-in still uses the email address. Use 3–30 letters, numbers, dots, underscores or hyphens."><input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,29}" maxLength={30} required /></Field>
+          <div className="user-name-fields"><Field label="First name" required><input autoComplete="given-name" value={firstName} onChange={(event) => setFirstName(event.target.value)} maxLength={80} required /></Field><Field label="Last name" required><input autoComplete="family-name" value={lastName} onChange={(event) => setLastName(event.target.value)} maxLength={80} required /></Field></div>
           <Field label="Email address" required hint="For an existing Supabase account, the password is not changed."><input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></Field>
           <Field label="Church role" required><select value={newRole} onChange={(event) => setNewRole(event.target.value as Role)}>{Object.entries(ROLE_LABELS).filter(([key]) => isSuperAdmin || key !== 'super_admin').map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></Field>
           {isSuperAdmin && newRole === 'super_admin' && <p className="admin-role-warning"><ShieldAlert size={14} /> Super Admin can access all church records and manage Super Admin access.</p>}
@@ -202,7 +213,7 @@ export function UserManagement({ client, churchId, currentUserId, role, onRefres
 
       <Modal open={Boolean(pendingRemoval)} title="Remove IHTCMS access?" description="The person's shared Supabase identity will remain; only access to this church's workspace is deactivated." onClose={() => { if (!working) setPendingRemoval(null); }} size="sm" footer={<><Button variant="secondary" disabled={working} onClick={() => setPendingRemoval(null)}>Keep access</Button><Button variant="danger" disabled={working || !pendingRemoval} onClick={() => pendingRemoval && void updateAccess(pendingRemoval, 'remove_access')}><UserRoundX size={15} />{working ? 'Removing…' : 'Remove access'}</Button></>}>
         {error && <p className="auth-error" role="alert">{error}</p>}
-        <p className="confirm-copy">{pendingRemoval ? `${pendingRemoval.fullName || pendingRemoval.email} will no longer be able to access IHTCMS. Their Supabase Auth account will not be deleted, and other apps using that identity are unaffected.` : ''}</p>
+        <p className="confirm-copy">{pendingRemoval ? `${pendingRemoval.username || pendingRemoval.email} will no longer be able to access IHTCMS. Their Supabase Auth account will not be deleted, and other apps using that identity are unaffected.` : ''}</p>
       </Modal>
     </>
   );

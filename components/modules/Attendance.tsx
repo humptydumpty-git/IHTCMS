@@ -5,7 +5,7 @@ import { ArrowDownToLine, CalendarDays, Check, CheckCircle2, Circle, Clock3, Plu
 import { downloadCsv } from '@/lib/csv';
 import { dateOnly, formatDate, formatNumber, formatShortDate } from '@/lib/format';
 import { sessionAttendance } from '@/lib/seed';
-import type { AttendanceMode, AttendanceSession, ChurchState } from '@/lib/types';
+import type { AttendanceMode, AttendanceSession, AvailableUsher, ChurchState } from '@/lib/types';
 import { Avatar, Button, EmptyState, Field, Modal, PageHeading, Panel, StatCard, StatusBadge } from '@/components/ui';
 
 interface SessionDraft {
@@ -15,6 +15,7 @@ interface SessionDraft {
   serviceType: string;
   startTime: string;
   venue: string;
+  responsiblePerson: string;
   mode: AttendanceMode;
   totalAdults: number;
   totalChildren: number;
@@ -25,9 +26,13 @@ const newSessionDraft = (services: ChurchState['services'] = []): SessionDraft =
   return {
     date: dateOnly(), serviceId: defaultService?.id, title: defaultService?.title ?? 'Sunday Worship Service',
     serviceType: defaultService?.serviceType ?? 'Sunday Service', startTime: defaultService?.startTime ?? '09:00',
-    venue: defaultService?.venue ?? 'Main Sanctuary', mode: 'headcount', totalAdults: 0, totalChildren: 0, visitorsCount: 0,
+    venue: defaultService?.venue ?? 'Main Sanctuary', responsiblePerson: '', mode: 'headcount', totalAdults: 0, totalChildren: 0, visitorsCount: 0,
   };
 };
+
+function usherLabel(usher?: AvailableUsher): string {
+  return usher?.firstName || (usher?.username ? `@${usher.username}` : 'Usher');
+}
 
 export function Attendance({ state, canEdit, canCreate = canEdit, canManageAssignments = false, editableSessionIds, actorName, onCreate, onToggleMember, onAssignUsher, onRemoveUsherAssignment, mode = 'demo' }: {
   state: ChurchState;
@@ -103,7 +108,7 @@ export function Attendance({ state, canEdit, canCreate = canEdit, canManageAssig
             ))}
             {!sessions.length && <EmptyState title="No service records" description="Create your first service record to capture attendance." icon={CalendarDays} />}
           </div>
-          <div className="service-list-footer"><span><span className="live-dot" /> {mode === 'demo' ? 'Saved on this device' : 'Saved in Supabase'}</span><button className="inline-export" onClick={() => downloadCsv('ihtcms-attendance.csv', [['Service', 'Date', 'Mode', 'Adults', 'Children', 'Visitors', 'Member check-ins', 'Total', 'Captured by'], ...state.attendanceSessions.map((session) => [session.title, session.date, session.mode, session.totalAdults, session.totalChildren, session.visitorsCount, session.memberIds.length, sessionAttendance(session), session.capturedBy])])}><ArrowDownToLine size={14} /> Export</button></div>
+          <div className="service-list-footer"><span><span className="live-dot" /> {mode === 'demo' ? 'Saved on this device' : 'Saved in Supabase'}</span><button className="inline-export" onClick={() => downloadCsv('ihtcms-attendance.csv', [['Service', 'Date', 'Mode', 'Adults', 'Children', 'Visitors', 'Member check-ins', 'Total', 'Service leader / responsible person', 'Captured by'], ...state.attendanceSessions.map((session) => [session.title, session.date, session.mode, session.totalAdults, session.totalChildren, session.visitorsCount, session.memberIds.length, sessionAttendance(session), session.responsiblePerson, session.capturedBy])])}><ArrowDownToLine size={14} /> Export</button></div>
         </Panel>
 
         {selected ? <Panel title={selected.title} subtitle={`${formatDate(selected.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · ${selected.startTime} · ${selected.venue}`} action={<span className="capture-person"><Avatar name={selected.capturedBy} size="sm" /> <span>Captured by<br /><strong>{selected.capturedBy}</strong></span></span>} className="attendance-detail-panel">
@@ -136,7 +141,7 @@ export function Attendance({ state, canEdit, canCreate = canEdit, canManageAssig
       {canManageAssignments && <Panel title="Service team assignments" subtitle="Give ushers access only to the services they are responsible for.">
         <form className="service-assignment-form" onSubmit={submitAssignment}>
           <Field label="Service template" required><select value={serviceToAssign} onChange={(event) => setServiceToAssign(event.target.value)} required><option value="">Choose a service</option>{state.services?.map((service) => <option key={service.id} value={service.id}>{service.title}</option>)}</select></Field>
-          <Field label="Usher" required><select value={usherToAssign} onChange={(event) => setUsherToAssign(event.target.value)} required><option value="">Choose an usher</option>{state.availableUshers?.map((usher) => <option key={usher.userId} value={usher.userId}>{usher.fullName}</option>)}</select></Field>
+          <Field label="Usher" required><select value={usherToAssign} onChange={(event) => setUsherToAssign(event.target.value)} required><option value="">Choose an usher</option>{state.availableUshers?.map((usher) => <option key={usher.userId} value={usher.userId}>{usherLabel(usher)}</option>)}</select></Field>
           <Button type="submit" disabled={!state.services?.length || !state.availableUshers?.length}><UserRoundPlus size={15} /> Assign usher</Button>
         </form>
         {!state.services?.length && <p className="form-hint">No active service templates are set up yet.</p>}
@@ -145,7 +150,8 @@ export function Attendance({ state, canEdit, canCreate = canEdit, canManageAssig
           {state.serviceUserAssignments?.filter((assignment) => assignment.isActive).map((assignment) => {
             const service = state.services?.find((item) => item.id === assignment.serviceId);
             const usher = state.availableUshers?.find((item) => item.userId === assignment.userId);
-            return <div className="service-assignment-row" key={`${assignment.serviceId}-${assignment.userId}`}><span><strong>{service?.title ?? 'Service'}</strong><small>{usher?.fullName ?? 'Assigned usher'}</small></span><button className="icon-button" onClick={() => onRemoveUsherAssignment?.(assignment.serviceId, assignment.userId)} aria-label={`Remove ${usher?.fullName ?? 'usher'} from ${service?.title ?? 'service'}`}><Trash2 size={15} /></button></div>;
+            const label = usherLabel(usher);
+            return <div className="service-assignment-row" key={`${assignment.serviceId}-${assignment.userId}`}><span><strong>{service?.title ?? 'Service'}</strong><small>{label}</small></span><button className="icon-button" onClick={() => onRemoveUsherAssignment?.(assignment.serviceId, assignment.userId)} aria-label={`Remove ${label} from ${service?.title ?? 'service'}`}><Trash2 size={15} /></button></div>;
           })}
           {!state.serviceUserAssignments?.some((assignment) => assignment.isActive) && <div className="empty-inline">No ushers are assigned yet.</div>}
         </div>
@@ -162,6 +168,7 @@ export function Attendance({ state, canEdit, canCreate = canEdit, canManageAssig
           <Field label="Date" required><input type="date" value={draft.date} onChange={(event) => updateDraft('date', event.target.value)} required /></Field>
           <Field label="Start time"><input type="time" value={draft.startTime} onChange={(event) => updateDraft('startTime', event.target.value)} /></Field>
           <Field label="Venue"><input value={draft.venue} onChange={(event) => updateDraft('venue', event.target.value)} placeholder="e.g. Main Sanctuary" /></Field>
+          <Field label="Service leader / responsible person" className="span-2" hint="Optional. Used for service counts by pastor, preacher or coordinator in reports."><input value={draft.responsiblePerson} onChange={(event) => updateDraft('responsiblePerson', event.target.value)} maxLength={120} placeholder="e.g. Rev. Michael Mensah" /></Field>
           <Field label="Capture mode" className="span-2"><div className="mode-choice-row"><button type="button" className={`mode-choice ${draft.mode === 'headcount' ? 'active' : ''}`} onClick={() => updateDraft('mode', 'headcount')}><UsersRound size={18} /><span><strong>Headcount only</strong><small>Quick totals, no individual names.</small></span>{draft.mode === 'headcount' && <CheckCircle2 size={17} />}</button><button type="button" className={`mode-choice ${draft.mode === 'individual' ? 'active' : ''}`} onClick={() => updateDraft('mode', 'individual')}><CheckCircle2 size={18} /><span><strong>Member check-in</strong><small>Record individual members present.</small></span>{draft.mode === 'individual' && <CheckCircle2 size={17} />}</button></div></Field>
           {draft.mode === 'headcount' && <><Field label="Adults"><input type="number" min="0" value={draft.totalAdults} onChange={(event) => updateDraft('totalAdults', Number(event.target.value))} /></Field><Field label="Children"><input type="number" min="0" value={draft.totalChildren} onChange={(event) => updateDraft('totalChildren', Number(event.target.value))} /></Field></>}
           <Field label="Visitors"><input type="number" min="0" value={draft.visitorsCount} onChange={(event) => updateDraft('visitorsCount', Number(event.target.value))} /></Field>

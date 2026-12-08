@@ -18,6 +18,8 @@ export type TransactionType = 'Income' | 'Expense';
 export type VisitorStatus = 'New' | 'Contacted' | 'Connected' | 'Converted';
 export type AnnouncementStatus = 'Draft' | 'Published' | 'Archived';
 export type RegistrationStatus = 'Registered' | 'Waitlisted' | 'Cancelled' | 'Attended';
+export type InventoryStatus = 'available' | 'maintenance' | 'missing' | 'disposed';
+export type InventoryCondition = 'excellent' | 'good' | 'fair' | 'needs_repair';
 export type ModuleKey =
   | 'dashboard'
   | 'members'
@@ -27,6 +29,7 @@ export type ModuleKey =
   | 'sermons'
   | 'visitors'
   | 'announcements'
+  | 'inventory'
   | 'reports'
   | 'settings'
   | 'users';
@@ -51,7 +54,9 @@ export interface ChurchProfile {
 
 export interface UserProfile {
   id: string;
-  fullName: string;
+  username?: string;
+  firstName?: string;
+  lastName?: string;
   email?: string;
   createdAt: string;
   updatedAt: string;
@@ -95,6 +100,50 @@ export interface Member {
   createdAt: string;
   updatedAt?: string;
   archivedAt?: string;
+}
+
+export interface InventoryItem {
+  id: string;
+  churchId?: string;
+  itemName: string;
+  category: string;
+  description?: string;
+  quantity: number;
+  condition: InventoryCondition;
+  status: InventoryStatus;
+  location?: string;
+  serialNumber?: string;
+  purchaseDate?: string;
+  estimatedUnitValue?: number;
+  notes?: string;
+  createdBy?: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface MemberStatusChange {
+  id: string;
+  churchId: string;
+  memberId: string;
+  previousStatus?: MemberStatus;
+  newStatus: MemberStatus;
+  changedAt: string;
+  isBaseline: boolean;
+}
+
+export interface AttendanceCheckIn {
+  sessionId: string;
+  memberId: string;
+  checkedInAt: string;
+}
+
+export interface ChurchStaffSummary {
+  userId: string;
+  firstName: string;
+  lastName: string;
+  username: string;
+  roles: string[];
 }
 
 export interface PastoralNote {
@@ -154,7 +203,8 @@ export interface ServiceUserAssignment {
 
 export interface AvailableUsher {
   userId: string;
-  fullName: string;
+  firstName: string;
+  username: string;
 }
 
 export interface AttendanceSession {
@@ -166,6 +216,7 @@ export interface AttendanceSession {
   serviceType: string;
   startTime: string;
   venue: string;
+  responsiblePerson?: string;
   mode: AttendanceMode;
   totalAdults: number;
   totalChildren: number;
@@ -348,6 +399,10 @@ export interface ChurchState {
   services?: Service[];
   serviceUserAssignments?: ServiceUserAssignment[];
   availableUshers?: AvailableUsher[];
+  staffDirectory?: ChurchStaffSummary[];
+  memberStatusHistory?: MemberStatusChange[];
+  attendanceCheckIns?: AttendanceCheckIn[];
+  inventoryItems: InventoryItem[];
   /** Session IDs an usher is assigned to; omitted for administrators who can manage all sessions. */
   editableAttendanceSessionIds?: string[];
   households: Household[];

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Activity, Bell, BookOpen, CalendarDays, Check, ChevronDown, Church, ClipboardCheck, HandCoins,
+  Activity, Bell, BookOpen, Box, CalendarDays, Check, ChevronDown, Church, ClipboardCheck, HandCoins,
   LayoutDashboard, Megaphone, Menu, Settings2, ShieldCheck, UserRoundPlus, UsersRound, X,
   BarChart3, LogOut, Sparkles,
 } from 'lucide-react';
@@ -10,6 +10,7 @@ import { Announcements } from '@/components/modules/Announcements';
 import { Attendance } from '@/components/modules/Attendance';
 import { Dashboard } from '@/components/modules/Dashboard';
 import { Finance } from '@/components/modules/Finance';
+import { Inventory } from '@/components/modules/Inventory';
 import { Members } from '@/components/modules/Members';
 import { Programme } from '@/components/modules/Programme';
 import { Reports } from '@/components/modules/Reports';
@@ -22,7 +23,7 @@ import { canAccess, canWrite, visibleModules } from '@/lib/permissions';
 import { createDemoState } from '@/lib/seed';
 import { dateOnly } from '@/lib/format';
 import { ROLE_LABELS } from '@/lib/types';
-import type { Announcement, AnnouncementStatus, AttendanceSession, ChurchProfile, ChurchState, FinancialTransaction, Member, ModuleKey, ProgrammeItem, ProgrammeStatus, Role, Sermon, Visitor, VisitorStatus } from '@/lib/types';
+import type { Announcement, AnnouncementStatus, AttendanceSession, ChurchProfile, ChurchState, FinancialTransaction, InventoryItem, Member, ModuleKey, ProgrammeItem, ProgrammeStatus, Role, Sermon, Visitor, VisitorStatus } from '@/lib/types';
 
 const STORAGE_KEY = 'ihtcms-demo-workspace-v1';
 const ROLE_KEY = 'ihtcms-demo-role-v1';
@@ -44,15 +45,16 @@ const navItems: Array<{ key: ModuleKey; label: string; icon: typeof LayoutDashbo
   { key: 'sermons', label: 'Sermons', icon: BookOpen, group: 'community' },
   { key: 'visitors', label: 'Visitors', icon: UserRoundPlus, group: 'community' },
   { key: 'announcements', label: 'Announcements', icon: Megaphone, group: 'community' },
+  { key: 'inventory', label: 'Inventory', icon: Box, group: 'community' },
     { key: 'reports', label: 'Reports', icon: BarChart3, group: 'workspace' },
     { key: 'users', label: 'Church users', icon: ShieldCheck, group: 'workspace' },
     { key: 'settings', label: 'Settings', icon: Settings2, group: 'workspace' },
 ];
 const titleFor: Record<ModuleKey, string> = {
-  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', reports: 'Reports', settings: 'Settings', users: 'Church users',
+  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', inventory: 'Physical inventory', reports: 'Reports', settings: 'Settings', users: 'Church users',
 };
 const noticeText: Record<ModuleKey, string> = {
-  dashboard: 'A steady rhythm of care, service and connection.', members: 'Member record saved.', attendance: 'Attendance record updated.', programme: 'Programme updated.', finance: 'Finance entry saved.', sermons: 'Sermon archive updated.', visitors: 'Visitor follow-up updated.', announcements: 'Noticeboard updated.', reports: 'Report ready.', settings: 'Workspace settings updated.', users: 'Demo account management is not connected to Supabase Auth.',
+  dashboard: 'A steady rhythm of care, service and connection.', members: 'Member record saved.', attendance: 'Attendance record updated.', programme: 'Programme updated.', finance: 'Finance entry saved.', sermons: 'Sermon archive updated.', visitors: 'Visitor follow-up updated.', announcements: 'Noticeboard updated.', inventory: 'Inventory record saved.', reports: 'Report ready.', settings: 'Workspace settings updated.', users: 'Demo account management is not connected to Supabase Auth.',
 };
 
 function makeAudit(state: ChurchState, role: Role, action: string, entity: string, entityId: string, summary: string): ChurchState['auditLogs'] {
@@ -73,7 +75,13 @@ export function ChurchApp() {
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as ChurchState;
-        if (parsed && Array.isArray(parsed.members) && Array.isArray(parsed.transactions)) setState(parsed);
+        if (parsed && Array.isArray(parsed.members) && Array.isArray(parsed.transactions)) setState({
+          ...parsed,
+          inventoryItems: Array.isArray(parsed.inventoryItems) ? parsed.inventoryItems : [],
+          memberStatusHistory: Array.isArray(parsed.memberStatusHistory) ? parsed.memberStatusHistory : [],
+          attendanceCheckIns: Array.isArray(parsed.attendanceCheckIns) ? parsed.attendanceCheckIns : [],
+          staffDirectory: Array.isArray(parsed.staffDirectory) ? parsed.staffDirectory : [],
+        });
       }
       const savedRole = window.localStorage.getItem(ROLE_KEY) as Role | null;
       if (savedRole && Object.keys(ROLE_LABELS).includes(savedRole)) setActiveRole(savedRole);
@@ -115,7 +123,21 @@ export function ChurchApp() {
       const summary = existing
         ? previous?.status !== member.status ? `Changed ${member.fullName}'s status to ${member.status}` : `Updated member record for ${member.fullName}`
         : `Added ${member.fullName} to the member register`;
-      return { ...current, members: existing ? current.members.map((item) => item.id === member.id ? member : item) : [member, ...current.members], auditLogs: makeAudit(current, activeRole, action, 'Member', member.id, summary) };
+      const history = previous
+        ? previous.status !== member.status ? [{
+          id: `status-${crypto.randomUUID()}`, churchId: member.churchId ?? 'demo-church', memberId: member.id,
+          previousStatus: previous.status, newStatus: member.status, changedAt: new Date().toISOString(), isBaseline: false,
+        }] : []
+        : [{
+          id: `status-${crypto.randomUUID()}`, churchId: member.churchId ?? 'demo-church', memberId: member.id,
+          newStatus: member.status, changedAt: member.createdAt ?? new Date().toISOString(), isBaseline: false,
+        }];
+      return {
+        ...current,
+        members: existing ? current.members.map((item) => item.id === member.id ? member : item) : [member, ...current.members],
+        memberStatusHistory: [...(current.memberStatusHistory ?? []), ...history],
+        auditLogs: makeAudit(current, activeRole, action, 'Member', member.id, summary),
+      };
     });
     showToast(noticeText.members);
   };
@@ -123,7 +145,17 @@ export function ChurchApp() {
     setState((current) => {
       const member = current.members.find((item) => item.id === id);
       if (!member) return current;
-      return { ...current, members: current.members.map((item) => item.id === id ? { ...item, status: 'Inactive', archivedAt: new Date().toISOString() } : item), auditLogs: makeAudit(current, activeRole, 'Archived', 'Member', id, `Archived ${member.fullName}'s member record`) };
+      const changedAt = new Date().toISOString();
+      const history = member.status === 'Inactive' ? [] : [{
+        id: `status-${crypto.randomUUID()}`, churchId: member.churchId ?? 'demo-church', memberId: member.id,
+        previousStatus: member.status, newStatus: 'Inactive' as const, changedAt, isBaseline: false,
+      }];
+      return {
+        ...current,
+        members: current.members.map((item) => item.id === id ? { ...item, status: 'Inactive', archivedAt: changedAt } : item),
+        memberStatusHistory: [...(current.memberStatusHistory ?? []), ...history],
+        auditLogs: makeAudit(current, activeRole, 'Archived', 'Member', id, `Archived ${member.fullName}'s member record`),
+      };
     });
     showToast('Member record archived. Historical references remain intact.');
   };
@@ -171,6 +203,18 @@ export function ChurchApp() {
     });
     showToast(noticeText.finance);
   };
+  const saveInventoryItem = (item: InventoryItem) => {
+    setState((current) => {
+      const inventoryItems = current.inventoryItems ?? [];
+      const exists = inventoryItems.some((entry) => entry.id === item.id);
+      return {
+        ...current,
+        inventoryItems: exists ? inventoryItems.map((entry) => entry.id === item.id ? item : entry) : [item, ...inventoryItems],
+        auditLogs: makeAudit(current, activeRole, exists ? 'Updated' : 'Created', 'Inventory', item.id, `${exists ? 'Updated' : 'Recorded'} inventory item “${item.itemName}”`),
+      };
+    });
+    showToast(noticeText.inventory);
+  };
   const saveSermon = (sermon: Sermon) => {
     setState((current) => {
       const existing = current.sermons.some((item) => item.id === sermon.id);
@@ -197,6 +241,10 @@ export function ChurchApp() {
     setState((current) => ({
       ...current,
       members: [member, ...current.members],
+      memberStatusHistory: [...(current.memberStatusHistory ?? []), {
+        id: `status-${crypto.randomUUID()}`, churchId: member.churchId ?? 'demo-church', memberId: member.id,
+        newStatus: 'Active', changedAt: member.createdAt, isBaseline: false,
+      }],
       visitors: current.visitors.map((item) => item.id === visitor.id ? { ...item, followUpStatus: 'Converted', convertedMemberId: member.id } : item),
       auditLogs: makeAudit(current, activeRole, 'Converted', 'Visitor', visitor.id, `Welcomed ${visitor.fullName} into the member register`),
     }));
@@ -243,6 +291,7 @@ export function ChurchApp() {
     sermons: <Sermons state={state} canEdit={canWrite(activeRole, 'sermons')} onSave={saveSermon} />,
     visitors: <Visitors state={state} canEdit={canWrite(activeRole, 'visitors')} onAdd={addVisitor} onStatusChange={changeVisitorStatus} onConvert={convertVisitor} />,
     announcements: <Announcements state={state} canEdit={canWrite(activeRole, 'announcements')} actorName={actorName} onSave={saveAnnouncement} onStatusChange={changeAnnouncementStatus} />,
+    inventory: <Inventory state={state} canEdit={canWrite(activeRole, 'inventory')} onSave={saveInventoryItem} />,
     reports: <Reports state={state} role={activeRole} />,
     settings: <Settings state={state} role={activeRole} onSaveProfile={saveProfile} onReset={resetDemo} />,
     users: <div className="module-page"><PageHeading eyebrow="DEMO ONLY" title="Church user access" description="This browser-only preview cannot create or deactivate Supabase accounts." /><Panel title="Live account management" subtitle="Use the authenticated IHTCMS workspace to manage real church access."><p>Production user administration is secured by your active church role. Admins and Super Admins can add users and deactivate non-Super-Admin access; only a Super Admin may grant or manage Super Admin access.</p></Panel></div>,
@@ -281,7 +330,7 @@ export function ChurchApp() {
         </header>
         <div className="demo-ribbon"><ShieldCheck size={14} /><span><strong>DEMO WORKSPACE</strong> · Fictional sample data saved only in this browser. Do not enter real member, pastoral or giving information.</span><button onClick={() => navigate('settings')}>Learn more <span>→</span></button></div>
         <main className="page-content" key={activeModule}>{moduleContent[activeModule]}</main>
-        <footer className="app-footer"><span>© 2026 IHTCMS</span><span>Built to support a healthy church community</span><button onClick={() => navigate('settings')}>Privacy &amp; settings</button></footer>
+        <footer className="app-footer"><span>© 2026 IHTCMS</span><span>Built to support a healthy church community</span><nav className="legal-footer-links" aria-label="Legal information"><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav><button onClick={() => navigate('settings')}>Settings</button></footer>
       </div>
       {toast && <div className="toast-message" role="status"><span><Check size={15} /></span>{toast}</div>}
     </div>

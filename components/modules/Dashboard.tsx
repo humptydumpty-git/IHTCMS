@@ -21,14 +21,14 @@ export function Dashboard({ state, role, onNavigate, actorName, demo = true }: {
   const maxAttendance = Math.max(1, ...chartSessions.map(sessionAttendance));
   const publishedAnnouncements = state.announcements.filter((item) => item.status === 'Published').slice(0, 2);
   const canViewFinanceSummary = role === 'super_admin' || role === 'pastor' || role === 'treasurer';
-  const firstName = actorName?.trim().split(/\s+/)[0] || (role === 'pastor' ? 'Pastor Michael' : role === 'treasurer' ? 'Akosua' : role === 'usher' ? 'Kojo' : 'Nana Ama');
+  const greetingName = actorName?.trim() || (demo ? (role === 'pastor' ? 'Pastor' : role === 'treasurer' ? 'Akosua' : role === 'usher' ? 'Kojo' : 'Nana') : '');
 
   return (
     <div className="module-page dashboard-page">
       <div className="welcome-card">
         <div className="welcome-copy">
           <span className="welcome-overline"><span className="live-dot" /> YOUR CHURCH, IN RHYTHM</span>
-          <h1>Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, {firstName}</h1>
+          <h1>Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}{greetingName ? `, ${greetingName}` : ''}</h1>
           <p>Here is the latest from your church community. Small moments of care make a lasting difference.</p>
           {(canAccess(role, 'attendance') || canAccess(role, 'programme')) && <div className="welcome-actions">
             {canAccess(role, 'attendance') && <Button onClick={() => onNavigate('attendance')}><Activity size={16} /> Record attendance</Button>}

@@ -10,7 +10,7 @@ import type { ChurchProfile, ChurchState, ModuleKey, Role } from '@/lib/types';
 import { Button, Field, Modal, PageHeading, Panel, StatusBadge } from '@/components/ui';
 
 const modules: Array<{ key: ModuleKey; label: string }> = [
-  { key: 'dashboard', label: 'Dashboard' }, { key: 'members', label: 'Members' }, { key: 'attendance', label: 'Attendance' }, { key: 'programme', label: 'Programme' }, { key: 'finance', label: 'Finance' }, { key: 'sermons', label: 'Sermons' }, { key: 'visitors', label: 'Visitors' }, { key: 'announcements', label: 'Announcements' }, { key: 'reports', label: 'Reports' }, { key: 'settings', label: 'Settings' }, { key: 'users', label: 'Church users' },
+  { key: 'dashboard', label: 'Dashboard' }, { key: 'members', label: 'Members' }, { key: 'attendance', label: 'Attendance' }, { key: 'programme', label: 'Programme' }, { key: 'finance', label: 'Finance' }, { key: 'sermons', label: 'Sermons' }, { key: 'visitors', label: 'Visitors' }, { key: 'announcements', label: 'Announcements' }, { key: 'inventory', label: 'Inventory' }, { key: 'reports', label: 'Reports' }, { key: 'settings', label: 'Settings' }, { key: 'users', label: 'Church users' },
 ];
 const roles = Object.keys(ROLE_LABELS) as Role[];
 

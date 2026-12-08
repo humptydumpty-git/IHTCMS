@@ -1,5 +1,5 @@
 import { dateOffset, dateOnly } from './format';
-import type { AttendanceSession, ChurchState, FinancialCategory, Member, ProgrammeItem } from './types';
+import type { AttendanceSession, ChurchState, FinancialCategory, InventoryItem, Member, MemberStatusChange, ProgrammeItem } from './types';
 
 const stampAt = (days: number, hour = 9) => {
   const date = new Date();
@@ -51,6 +51,7 @@ export function createDemoState(): ChurchState {
       serviceType: 'Sunday Service',
       startTime: '09:00',
       venue: 'Main Sanctuary',
+      responsiblePerson: index === 3 ? 'Guest Minister Daniel Kusi' : 'Rev. Michael Mensah',
       mode: isMostRecent ? 'headcount' : index % 3 === 0 ? 'headcount' : 'individual',
       totalAdults: 124 + (7 - index) * 8,
       totalChildren: 22 + (7 - index) * 2,
@@ -70,6 +71,13 @@ export function createDemoState(): ChurchState {
     { id: 'programme-6', title: 'New Year Prayer Gathering', startDate: dateOffset(24), startTime: '21:00', venue: 'Main Sanctuary', description: 'Gather together in prayer and gratitude as we welcome a new year.', ministry: 'Prayer Ministry', responsiblePerson: 'Rev. Michael Mensah', status: 'Planned' },
     { id: 'programme-7', title: 'Sunday Worship Service', startDate: dateOffset(-2), startTime: '09:00', venue: 'Main Sanctuary', description: 'Weekly worship and fellowship.', ministry: 'Church-wide', responsiblePerson: 'Church Admin', status: 'Completed' },
     { id: 'programme-8', title: 'Leadership Planning Morning', startDate: dateOffset(-5), startTime: '08:30', venue: 'Fellowship Hall', description: 'Prayer and planning for the coming ministry season.', ministry: 'Leadership', responsiblePerson: 'Rev. Michael Mensah', status: 'Completed' },
+  ];
+
+  const inventoryItems: InventoryItem[] = [
+    { id: 'asset-1', itemName: 'Stacking chairs', category: 'Furniture', quantity: 120, condition: 'good', status: 'available', location: 'Main Sanctuary', createdAt },
+    { id: 'asset-2', itemName: 'PA loudspeakers', category: 'Audio / Visual', quantity: 2, condition: 'good', status: 'available', location: 'Worship platform', createdAt },
+    { id: 'asset-3', itemName: 'Digital projector', category: 'Audio / Visual', quantity: 1, condition: 'needs_repair', status: 'maintenance', location: 'Media booth', createdAt },
+    { id: 'asset-4', itemName: 'Communion trays', category: 'Worship supplies', quantity: 4, condition: 'excellent', status: 'available', location: 'Vestry cupboard', createdAt },
   ];
 
   const categories: FinancialCategory[] = [
@@ -105,12 +113,44 @@ export function createDemoState(): ChurchState {
     { id: 'sermon-4', date: dateOffset(-23), startTime: '09:00', preacher: 'Guest Minister Daniel Kusi', preacherMemberId: 'member-9', title: 'Practising Gratitude', scriptureReferences: ['1 Thessalonians 5:16–18'], summary: 'Gratitude is a daily practice that helps us recognise grace in ordinary moments.', tags: ['Gratitude'] },
     { id: 'sermon-5', date: dateOffset(-30), startTime: '09:00', preacher: 'Rev. Michael Mensah', preacherMemberId: 'member-1', title: 'Rooted by the River', scriptureReferences: ['Psalm 1:1–3'], summary: 'A life rooted in the word can remain fruitful through every season.', tags: ['Scripture', 'Growth'] },
   ];
+  const attendanceCheckIns = attendanceSessions.flatMap((session) => session.mode === 'individual'
+    ? session.memberIds.map((memberId, index) => ({
+      sessionId: session.id,
+      memberId,
+      checkedInAt: new Date(`${session.date}T${index % 4 === 0 ? '09:05:00' : index % 4 === 1 ? '08:52:00' : '08:58:00'}Z`).toISOString(),
+    }))
+    : []);
+  const memberStatusHistory: MemberStatusChange[] = [
+    ...members.map((member) => ({
+      id: `baseline-${member.id}`,
+      churchId: 'demo-church',
+      memberId: member.id,
+      previousStatus: member.id === 'member-15' ? 'Active' as const : undefined,
+      newStatus: member.id === 'member-15' ? 'Active' as const : member.status,
+      changedAt: stampAt(-90),
+      isBaseline: true,
+    })),
+    {
+      id: 'status-change-15', churchId: 'demo-church', memberId: 'member-15', previousStatus: 'Active',
+      newStatus: 'Transferred', changedAt: stampAt(-45), isBaseline: false,
+    },
+  ];
+  const staffDirectory = [
+    { userId: 'demo-pastor', firstName: 'Michael', lastName: 'Mensah', username: 'michael.mensah', roles: ['pastor'] },
+    { userId: 'demo-guest-preacher', firstName: 'Daniel', lastName: 'Kusi', username: 'daniel.kusi', roles: ['pastor'] },
+    { userId: 'demo-usher', firstName: 'Kojo', lastName: 'Asante', username: 'kojo.asante', roles: ['usher'] },
+    { userId: 'demo-treasurer', firstName: 'Akosua', lastName: 'Boateng', username: 'akosua.boateng', roles: ['treasurer'] },
+  ];
 
   return {
     profile: { name: 'Grace Community Chapel', location: 'Accra, Ghana', currency: 'GHS', timezone: 'Africa/Accra' },
     households,
     members,
     attendanceSessions,
+    attendanceCheckIns,
+    memberStatusHistory,
+    staffDirectory,
+    inventoryItems,
     programmeItems,
     categories,
     transactions,

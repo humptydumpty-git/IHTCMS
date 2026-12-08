@@ -1,6 +1,6 @@
 import type { User } from '@supabase/supabase-js';
 import type { IhtcmsSupabaseClient } from '@/lib/supabase';
-import { ROLE_LABELS, type Announcement, type AnnouncementStatus, type AttendanceSession, type AvailableUsher, type ChurchProfile, type ChurchState, type FinancialCategory, type FinancialTransaction, type Member, type MemberStatus, type Ministry, type ProgrammeItem, type ProgrammeStatus, type Role, type Sermon, type Service, type ServiceUserAssignment, type Visitor, type VisitorStatus } from '@/lib/types';
+import { ROLE_LABELS, type Announcement, type AnnouncementStatus, type AttendanceCheckIn, type AttendanceSession, type AvailableUsher, type ChurchProfile, type ChurchStaffSummary, type ChurchState, type FinancialCategory, type FinancialTransaction, type InventoryCondition, type InventoryItem, type InventoryStatus, type Member, type MemberStatus, type MemberStatusChange, type Ministry, type ProgrammeItem, type ProgrammeStatus, type Role, type Sermon, type Service, type ServiceUserAssignment, type Visitor, type VisitorStatus } from '@/lib/types';
 
 const rolePriority: Role[] = ['super_admin', 'pastor', 'admin', 'treasurer', 'usher', 'ministry_leader', 'viewer'];
 const recognizedRoles = new Set<string>(Object.keys(ROLE_LABELS));
@@ -18,6 +18,9 @@ export class NoIhtcmsMembershipError extends Error {
 export interface ProductionContext {
   userId: string;
   userEmail: string;
+  username: string;
+  firstName: string;
+  lastName: string;
   actorName: string;
   churchId: string;
   churchName: string;
@@ -63,9 +66,11 @@ function currencyFromDatabase(value: string): ChurchProfile['currency'] {
 }
 
 function actorNameFromUser(user: User, profile?: RawRow | null): string {
-  const profileName = typeof profile?.full_name === 'string' ? profile.full_name.trim() : '';
-  const metadataName = typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name.trim() : '';
-  return profileName || metadataName || user.email?.split('@')[0] || 'Signed-in user';
+  const profileFirst = typeof profile?.first_name === 'string' ? profile.first_name.trim() : '';
+  const metadataFirst = typeof user.user_metadata?.first_name === 'string' ? user.user_metadata.first_name.trim() : '';
+  const profileUsername = typeof profile?.username === 'string' ? profile.username.trim() : '';
+  const metadataUsername = typeof user.user_metadata?.username === 'string' ? user.user_metadata.username.trim() : '';
+  return profileFirst || metadataFirst || profileUsername || metadataUsername || user.email?.split('@')[0] || 'Signed-in user';
 }
 
 async function rows(query: PromiseLike<{ data: RawRow[] | null; error: { message: string } | null }>): Promise<RawRow[]> {
@@ -83,15 +88,17 @@ async function one(query: PromiseLike<{ data: RawRow | null; error: { message: s
 export async function loadProductionContext(client: IhtcmsClient, user: User): Promise<ProductionContext> {
   const db = client as any;
   const email = user.email ?? '';
-  const { data: profile, error: profileError } = await db.from('profiles').select('id, full_name, email').eq('id', user.id).maybeSingle();
+  const { data: profile, error: profileError } = await db.from('profiles').select('id, username, first_name, last_name, email').eq('id', user.id).maybeSingle();
   if (profileError) throw new Error(profileError.message);
 
   let profileRow = profile as RawRow | null;
   if (!profileRow) {
-    const fallbackName = typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name.trim() : '';
+    const firstName = typeof user.user_metadata?.first_name === 'string' ? user.user_metadata.first_name.trim() : '';
+    const lastName = typeof user.user_metadata?.last_name === 'string' ? user.user_metadata.last_name.trim() : '';
+    const username = typeof user.user_metadata?.username === 'string' ? user.user_metadata.username.trim() : null;
     const { data: createdProfile, error: createProfileError } = await db.from('profiles')
-      .insert({ id: user.id, full_name: fallbackName, email })
-      .select('id, full_name, email')
+      .insert({ id: user.id, username, first_name: firstName, last_name: lastName, email })
+      .select('id, username, first_name, last_name, email')
       .single();
     if (createProfileError) throw new Error(createProfileError.message);
     profileRow = createdProfile as RawRow;
@@ -113,6 +120,9 @@ export async function loadProductionContext(client: IhtcmsClient, user: User): P
   return {
     userId: user.id,
     userEmail: email,
+    username: typeof profileRow?.username === 'string' && profileRow.username.trim() ? profileRow.username.trim() : typeof user.user_metadata?.username === 'string' ? user.user_metadata.username.trim() : '',
+    firstName: typeof profileRow?.first_name === 'string' && profileRow.first_name.trim() ? profileRow.first_name.trim() : typeof user.user_metadata?.first_name === 'string' ? user.user_metadata.first_name.trim() : '',
+    lastName: typeof profileRow?.last_name === 'string' && profileRow.last_name.trim() ? profileRow.last_name.trim() : typeof user.user_metadata?.last_name === 'string' ? user.user_metadata.last_name.trim() : '',
     actorName: actorNameFromUser(user, profileRow),
     churchId,
     churchName: String(church.name),
@@ -174,7 +184,7 @@ function mapTransaction(row: RawRow, actorName: string): FinancialTransaction {
   };
 }
 
-function mapAttendance(row: RawRow, memberIds: string[], actorName: string, userId: string): AttendanceSession {
+function mapAttendance(row: RawRow, memberIds: string[], actorName: string, userId: string, staffNames: Map<string, string>): AttendanceSession {
   return {
     id: String(row.id),
     churchId: String(row.church_id),
@@ -184,12 +194,13 @@ function mapAttendance(row: RawRow, memberIds: string[], actorName: string, user
     serviceType: String(row.service_type ?? 'Sunday Service'),
     startTime: String(row.start_time ?? '').slice(0, 5),
     venue: String(row.venue ?? ''),
+    responsiblePerson: row.responsible_person ?? undefined,
     mode: row.mode === 'individual' ? 'individual' : 'headcount',
     totalAdults: Number(row.adults_count ?? 0),
     totalChildren: Number(row.children_count ?? 0),
     visitorsCount: Number(row.visitors_count ?? 0),
     memberIds,
-    capturedBy: row.captured_by === userId ? actorName : 'Church team',
+    capturedBy: row.captured_by === userId ? actorName : staffNames.get(String(row.captured_by ?? '')) ?? 'Church team',
     createdAt: row.created_at ?? '',
   };
 }
@@ -275,6 +286,33 @@ function mapAnnouncement(row: RawRow): Announcement {
   };
 }
 
+function mapInventory(row: RawRow): InventoryItem {
+  return {
+    id: String(row.id), churchId: String(row.church_id), itemName: String(row.item_name ?? ''), category: String(row.category ?? 'Other'),
+    description: row.description ?? undefined, quantity: Number(row.quantity ?? 0),
+    condition: String(row.item_condition ?? 'good') as InventoryCondition, status: String(row.item_status ?? 'available') as InventoryStatus,
+    location: row.location ?? undefined, serialNumber: row.serial_number ?? undefined, purchaseDate: row.purchase_date ?? undefined,
+    estimatedUnitValue: row.estimated_unit_value == null ? undefined : Number(row.estimated_unit_value), notes: row.notes ?? undefined,
+    createdBy: row.created_by ?? undefined, updatedBy: row.updated_by ?? undefined,
+    createdAt: String(row.created_at ?? ''), updatedAt: row.updated_at ?? undefined,
+  };
+}
+
+function mapMemberStatusChange(row: RawRow): MemberStatusChange {
+  return {
+    id: String(row.id), churchId: String(row.church_id), memberId: String(row.member_id),
+    previousStatus: row.previous_status ? memberStatusFromDatabase(String(row.previous_status)) : undefined,
+    newStatus: memberStatusFromDatabase(String(row.new_status)), changedAt: String(row.changed_at ?? ''), isBaseline: Boolean(row.is_baseline),
+  };
+}
+
+function mapStaffSummary(row: RawRow): ChurchStaffSummary {
+  return {
+    userId: String(row.user_id), firstName: String(row.first_name ?? ''), lastName: String(row.last_name ?? ''),
+    username: String(row.username ?? ''), roles: Array.isArray(row.roles) ? row.roles.map(String) : [],
+  };
+}
+
 export async function loadProductionState(client: IhtcmsClient, context: ProductionContext): Promise<ChurchState> {
   const db = client as any;
   const church = await one(db.from('churches')
@@ -289,8 +327,10 @@ export async function loadProductionState(client: IhtcmsClient, context: Product
   const canReadFinance = roles.some((item) => item === 'super_admin' || item === 'treasurer');
   const canSeeFinanceSummary = roles.some((item) => ['super_admin', 'pastor', 'treasurer'].includes(item));
   const canManageServiceAssignments = roles.some((item) => item === 'super_admin' || item === 'admin');
+  const canReadInventory = roles.some((item) => ['super_admin', 'admin', 'pastor', 'treasurer'].includes(item));
+  const canReadStaffDirectory = roles.some((item) => ['super_admin', 'admin', 'pastor'].includes(item));
 
-  const [householdRows, ministryRows, memberRows, attendanceRows, programmeRows, categoryRows, transactionRows, sermonRows, visitorRows, announcementRows, auditRows, pastoralRows, financeRows, serviceRows, serviceAssignmentRows, usherRows] = await Promise.all([
+  const [householdRows, ministryRows, memberRows, attendanceRows, programmeRows, categoryRows, transactionRows, sermonRows, visitorRows, announcementRows, auditRows, pastoralRows, financeRows, serviceRows, serviceAssignmentRows, usherRows, inventoryRows, memberStatusRows, staffRows] = await Promise.all([
     rows(db.from('households').select('*').eq('church_id', context.churchId).order('name')),
     rows(db.from('ministries').select('*').eq('church_id', context.churchId).order('name')),
     canReadMembers ? rows(db.from('members').select('*').eq('church_id', context.churchId).order('full_name')) : Promise.resolve([]),
@@ -307,6 +347,9 @@ export async function loadProductionState(client: IhtcmsClient, context: Product
     rows(db.from('services').select('*').eq('church_id', context.churchId).eq('is_active', true).order('title')),
     rows(db.from('service_user_assignments').select('*').eq('church_id', context.churchId).eq('is_active', true)),
     canManageServiceAssignments ? rows(db.rpc('church_usher_lookup', { _church_id: context.churchId })) : Promise.resolve([]),
+    canReadInventory ? rows(db.from('inventory_items').select('*').eq('church_id', context.churchId).order('item_name')) : Promise.resolve([]),
+    canReadMembers ? rows(db.from('member_status_history').select('*').eq('church_id', context.churchId).order('changed_at')) : Promise.resolve([]),
+    canReadStaffDirectory ? rows(db.rpc('church_staff_lookup', { _church_id: context.churchId })) : Promise.resolve([]),
   ]);
   const { data: activeMemberCountResult, error: activeMemberCountError } = await db.rpc('active_member_count', { _church_id: context.churchId });
   if (activeMemberCountError) throw new Error(activeMemberCountError.message);
@@ -321,7 +364,7 @@ export async function loadProductionState(client: IhtcmsClient, context: Product
     if (!noteByMember.has(memberId)) noteByMember.set(memberId, String(note.note ?? ''));
   }
   const attendanceIds = await rows(db.from('attendance_records')
-    .select('session_id, member_id')
+    .select('session_id, member_id, checked_in_at')
     .eq('church_id', context.churchId));
   const attendanceBySession = new Map<string, string[]>();
   for (const record of attendanceIds) {
@@ -346,6 +389,8 @@ export async function loadProductionState(client: IhtcmsClient, context: Product
     memberRowsForUi = [...uniqueMembers.values()];
   }
 
+  const staffDirectory = staffRows.map(mapStaffSummary);
+  const staffNames = new Map(staffDirectory.map((staff) => [staff.userId, staff.firstName || staff.username || 'Church team']));
   const financeSummary = financeRows.map((row) => ({
     monthStart: String(row.month_start),
     incomeTotal: Number(row.income_total ?? 0),
@@ -379,7 +424,15 @@ export async function loadProductionState(client: IhtcmsClient, context: Product
       id: String(row.id), churchId: String(row.church_id), serviceId: String(row.service_id), userId: String(row.user_id),
       isActive: Boolean(row.is_active), createdAt: String(row.created_at ?? ''),
     })),
-    availableUshers: usherRows.map((row): AvailableUsher => ({ userId: String(row.user_id), fullName: String(row.full_name ?? 'Usher') })),
+    availableUshers: usherRows.map((row): AvailableUsher => ({
+      userId: String(row.user_id), firstName: String(row.first_name ?? ''), username: String(row.username ?? ''),
+    })),
+    staffDirectory,
+    memberStatusHistory: memberStatusRows.map(mapMemberStatusChange),
+    attendanceCheckIns: attendanceIds.map((row): AttendanceCheckIn => ({
+      sessionId: String(row.session_id), memberId: String(row.member_id), checkedInAt: String(row.checked_in_at ?? ''),
+    })),
+    inventoryItems: inventoryRows.map(mapInventory),
     editableAttendanceSessionIds,
 
     households: householdRows.map((row) => ({
@@ -387,7 +440,7 @@ export async function loadProductionState(client: IhtcmsClient, context: Product
       primaryContactMemberId: row.primary_contact_member_id ?? undefined, createdAt: row.created_at ?? undefined, updatedAt: row.updated_at ?? undefined,
     })),
     members: memberRowsForUi.map((row) => mapMember(row, noteByMember.get(String(row.id)))),
-    attendanceSessions: attendanceRows.map((row) => mapAttendance(row, attendanceBySession.get(String(row.id)) ?? [], context.actorName, context.userId)),
+    attendanceSessions: attendanceRows.map((row) => mapAttendance(row, attendanceBySession.get(String(row.id)) ?? [], context.actorName, context.userId, staffNames)),
     programmeItems: programmeRows.map(mapProgramme),
     categories: categoryRows.map(mapCategory),
     transactions: transactionRows.map((row) => mapTransaction(row, context.actorName)),
@@ -533,10 +586,31 @@ export function toAttendanceRow(session: AttendanceSession, churchId: string, us
     service_date: session.date,
     start_time: session.startTime || null,
     venue: session.venue || null,
+    responsible_person: session.responsiblePerson?.trim() || null,
     mode: session.mode,
     adults_count: session.mode === 'headcount' ? session.totalAdults : 0,
     children_count: session.mode === 'headcount' ? session.totalChildren : 0,
     visitors_count: session.visitorsCount,
     captured_by: userId,
+  };
+}
+
+export function toInventoryRow(item: InventoryItem, churchId: string, userId: string): RawRow {
+  return {
+    id: item.id,
+    church_id: churchId,
+    item_name: item.itemName.trim(),
+    category: item.category.trim() || 'Other',
+    description: item.description?.trim() || null,
+    quantity: Math.max(0, Math.floor(item.quantity)),
+    item_condition: item.condition,
+    item_status: item.status,
+    location: item.location?.trim() || null,
+    serial_number: item.serialNumber?.trim() || null,
+    purchase_date: item.purchaseDate || null,
+    estimated_unit_value: item.estimatedUnitValue ?? null,
+    notes: item.notes?.trim() || null,
+    created_by: item.createdBy || userId,
+    updated_by: userId,
   };
 }

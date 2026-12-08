@@ -1,12 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Activity, BookOpen, CalendarDays, Check, Church, ClipboardCheck, HandCoins, KeyRound, LayoutDashboard, LogOut, Menu, Megaphone, Settings2, Shield, UserRoundPlus, UsersRound, X, BarChart3, ChevronDown } from 'lucide-react';
+import { Activity, BookOpen, Box, CalendarDays, Check, Church, ClipboardCheck, HandCoins, KeyRound, LayoutDashboard, LogOut, Menu, Megaphone, Settings2, Shield, UserRound, UserRoundPlus, UsersRound, X, BarChart3, ChevronDown } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import { Announcements } from '@/components/modules/Announcements';
 import { Attendance } from '@/components/modules/Attendance';
 import { Dashboard } from '@/components/modules/Dashboard';
 import { Finance } from '@/components/modules/Finance';
+import { Inventory } from '@/components/modules/Inventory';
 import { Members } from '@/components/modules/Members';
 import { Programme } from '@/components/modules/Programme';
 import { Reports } from '@/components/modules/Reports';
@@ -20,8 +21,8 @@ import { Avatar, Button, Field, Modal, PageHeading } from '@/components/ui';
 import { ThemeToggleButton, useColorTheme, type ColorTheme } from '@/components/ThemeToggle';
 import { canAccess, canWrite, visibleModules } from '@/lib/permissions';
 import { getSupabaseClient } from '@/lib/supabase';
-import { loadProductionContext, loadProductionState, NoIhtcmsMembershipError, toAnnouncementRow, toAnnouncementStatus, toAttendanceRow, toFinancialRow, toMemberRow, toProgrammeRow, toProgrammeStatus, toSermonRow, toVisitorRow, toVisitorStatus, type ProductionContext } from '@/lib/production-data';
-import { ROLE_LABELS, type Announcement, type AnnouncementStatus, type AttendanceSession, type ChurchProfile, type ChurchState, type FinancialTransaction, type Member, type ModuleKey, type ProgrammeItem, type ProgrammeStatus, type Role, type Sermon, type Visitor, type VisitorStatus } from '@/lib/types';
+import { loadProductionContext, loadProductionState, NoIhtcmsMembershipError, toAnnouncementRow, toAnnouncementStatus, toAttendanceRow, toFinancialRow, toInventoryRow, toMemberRow, toProgrammeRow, toProgrammeStatus, toSermonRow, toVisitorRow, toVisitorStatus, type ProductionContext } from '@/lib/production-data';
+import { ROLE_LABELS, type Announcement, type AnnouncementStatus, type AttendanceSession, type ChurchProfile, type ChurchState, type FinancialTransaction, type InventoryItem, type Member, type ModuleKey, type ProgrammeItem, type ProgrammeStatus, type Role, type Sermon, type Visitor, type VisitorStatus } from '@/lib/types';
 
 const navItems: Array<{ key: ModuleKey; label: string; icon: typeof LayoutDashboard; group: 'workspace' | 'community' }> = [
   { key: 'dashboard', label: 'Overview', icon: LayoutDashboard, group: 'workspace' },
@@ -32,12 +33,13 @@ const navItems: Array<{ key: ModuleKey; label: string; icon: typeof LayoutDashbo
   { key: 'sermons', label: 'Sermons', icon: BookOpen, group: 'community' },
   { key: 'visitors', label: 'Visitors', icon: UserRoundPlus, group: 'community' },
   { key: 'announcements', label: 'Announcements', icon: Megaphone, group: 'community' },
+  { key: 'inventory', label: 'Inventory', icon: Box, group: 'community' },
   { key: 'reports', label: 'Reports', icon: BarChart3, group: 'workspace' },
   { key: 'users', label: 'Church users', icon: Shield, group: 'workspace' },
   { key: 'settings', label: 'Settings', icon: Settings2, group: 'workspace' },
 ];
 const titleFor: Record<ModuleKey, string> = {
-  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', reports: 'Reports', settings: 'Settings', users: 'Church users',
+  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', inventory: 'Physical inventory', reports: 'Reports', settings: 'Settings', users: 'Church users',
 };
 
 type LoginBriefing = { announcements: Announcement[]; programmeItems: ProgrammeItem[] };
@@ -98,6 +100,10 @@ export function ProductionChurchApp() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
   const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [profileDraft, setProfileDraft] = useState({ username: '', firstName: '', lastName: '' });
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState('');
   const [loginBriefing, setLoginBriefing] = useState<LoginBriefing | null>(null);
 
   const bootstrap = useCallback(async (user: User) => {
@@ -259,6 +265,8 @@ export function ProductionChurchApp() {
       if (error || !data.user) {
         pendingLoginAudit.current = false;
         setLoginError('Unable to sign in. Check your email and password, or ask the system administrator to confirm your account.');
+      } else {
+        setLoginPassword('');
       }
     } catch {
       pendingLoginAudit.current = false;
@@ -268,19 +276,101 @@ export function ProductionChurchApp() {
     }
   };
 
-  const signOut = async () => {
-    await client.auth.signOut({ scope: 'local' });
-    authVersion.current += 1;
-    setCurrentUser(null);
-    setContext(null);
-    setState(null);
-    setLoginBriefing(null);
-    loginBriefingRequest.current = null;
-    pendingLoginAudit.current = false;
-    setShowPasswordModal(false);
-    setScreen('signed-out');
-    setActiveModule('dashboard');
+  const signOut = useCallback(async (reason: 'idle' | 'manual' = 'manual') => {
+    try {
+      await client.auth.signOut({ scope: 'local' });
+    } finally {
+      authVersion.current += 1;
+      setCurrentUser(null);
+      setContext(null);
+      setState(null);
+      setLoginPassword('');
+      setLoginBriefing(null);
+      loginBriefingRequest.current = null;
+      pendingLoginAudit.current = false;
+      setShowPasswordModal(false);
+      setShowProfileModal(false);
+      setLoginError(reason === 'idle' ? 'You were signed out after 15 minutes of inactivity. Sign in again to continue.' : '');
+      setScreen('signed-out');
+      setActiveModule('dashboard');
+    }
+  }, [client]);
+
+  const openProfileEditor = () => {
+    if (!context) return;
+    setProfileDraft({ username: context.username, firstName: context.firstName, lastName: context.lastName });
+    setProfileError('');
+    setShowProfileModal(true);
   };
+
+  const savePersonalProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!context) return;
+    const username = profileDraft.username.trim();
+    const firstName = profileDraft.firstName.trim();
+    const lastName = profileDraft.lastName.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,29}$/.test(username)) {
+      setProfileError('Choose a username with 3–30 letters, numbers, dots, underscores or hyphens.');
+      return;
+    }
+    if (!firstName || !lastName || firstName.length > 80 || lastName.length > 80) {
+      setProfileError('Enter a first name and last name, each no longer than 80 characters.');
+      return;
+    }
+    setProfileSaving(true);
+    setProfileError('');
+    try {
+      const { error } = await (client as any).from('profiles')
+        .update({ username, first_name: firstName, last_name: lastName })
+        .eq('id', context.userId)
+        .select('id')
+        .single();
+      if (error) throw new Error(error.code === '23505' ? 'That username is already in use. Choose another one.' : error.message);
+      setContext((current) => current ? { ...current, username, firstName, lastName, actorName: firstName } : current);
+      setShowProfileModal(false);
+      showToast('Your IHTCMS name and username were updated.');
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : 'Your profile could not be updated.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  useEffect(() => {
+    if (screen !== 'ready' || !currentUser) return;
+    const idleTimeoutMs = 15 * 60 * 1000;
+    let timeoutId = 0;
+    let lastActivityAt = Date.now();
+    const scheduleIdleCheck = () => {
+      window.clearTimeout(timeoutId);
+      const remaining = idleTimeoutMs - (Date.now() - lastActivityAt);
+      timeoutId = window.setTimeout(() => {
+        if (Date.now() - lastActivityAt >= idleTimeoutMs) void signOut('idle');
+        else scheduleIdleCheck();
+      }, Math.max(0, remaining));
+    };
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastActivityAt >= idleTimeoutMs) { void signOut('idle'); return; }
+      if (now - lastActivityAt < 1000) return;
+      lastActivityAt = now;
+      scheduleIdleCheck();
+    };
+    const checkOnResume = () => {
+      if (document.visibilityState === 'visible') scheduleIdleCheck();
+    };
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((eventName) => window.addEventListener(eventName, onActivity, { passive: true }));
+    window.addEventListener('focus', checkOnResume);
+    document.addEventListener('visibilitychange', checkOnResume);
+    scheduleIdleCheck();
+    return () => {
+      window.clearTimeout(timeoutId);
+      events.forEach((eventName) => window.removeEventListener(eventName, onActivity));
+      window.removeEventListener('focus', checkOnResume);
+      document.removeEventListener('visibilitychange', checkOnResume);
+    };
+  }, [screen, currentUser?.id, signOut]);
 
   const changePassword = useCallback(async (password: string) => {
     if (!currentUser) throw new Error('Your signed-in account could not be found. Sign in again and retry.');
@@ -436,6 +526,14 @@ export function ProductionChurchApp() {
     if (error) throw new Error(error.message);
   });
 
+  const saveInventoryItem = (item: InventoryItem) => runMutation('Inventory item saved to Supabase.', async () => {
+    const { error } = await (client as any).from('inventory_items')
+      .upsert(toInventoryRow(item, context!.churchId, context!.userId), { onConflict: 'id' })
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
   const saveSermon = (sermon: Sermon) => runMutation('Sermon saved to Supabase.', async () => {
     const { error } = await (client as any).from('sermons')
       .upsert(toSermonRow(sermon, context!.churchId, context!.userId), { onConflict: 'id' })
@@ -535,7 +633,7 @@ export function ProductionChurchApp() {
   const communityItems = navItems.filter((item) => item.group === 'community' && availableModules.includes(item.key));
   const programmeCanEdit = canWrite(activeRole, 'programme') && (activeRole !== 'ministry_leader' || Boolean(state.ministries?.some((item) => item.isActive)));
   const moduleContent: Record<ModuleKey, ReactNode> = {
-    dashboard: <Dashboard state={state} role={activeRole} actorName={actorName} demo={false} onNavigate={navigate} />,
+    dashboard: <Dashboard state={state} role={activeRole} actorName={context.firstName} demo={false} onNavigate={navigate} />,
     members: <Members state={state} canEdit={canWrite(activeRole, 'members')} canEditNotes={activeRole === 'super_admin' || activeRole === 'pastor'} onSave={saveMember} onArchive={archiveMember} onSaveNotes={savePastoralNote} />,
     attendance: <Attendance state={state} canEdit={canWrite(activeRole, 'attendance')} canCreate={activeRole === 'super_admin' || activeRole === 'admin'} canManageAssignments={activeRole === 'super_admin' || activeRole === 'admin'} editableSessionIds={state.editableAttendanceSessionIds} actorName={actorName} mode="production" onCreate={createSession} onToggleMember={toggleAttendance} onAssignUsher={assignUsherToService} onRemoveUsherAssignment={removeUsherAssignment} />,
     programme: <Programme state={state} canEdit={programmeCanEdit} mode="production" defaultMinistryId={activeRole === 'ministry_leader' ? state.ministries?.find((ministry) => ministry.isActive)?.id : undefined} allowChurchWide={activeRole !== 'ministry_leader'} onSave={saveProgramme} onStatusChange={changeProgrammeStatus} />,
@@ -543,6 +641,7 @@ export function ProductionChurchApp() {
     sermons: <Sermons state={state} canEdit={canWrite(activeRole, 'sermons')} onSave={saveSermon} />,
     visitors: <Visitors state={state} canEdit={canWrite(activeRole, 'visitors')} canConvert={activeRole === 'super_admin' || activeRole === 'admin'} onAdd={addVisitor} onStatusChange={changeVisitorStatus} onConvert={convertVisitor} />,
     announcements: <Announcements state={state} canEdit={canWrite(activeRole, 'announcements')} actorName={actorName} onSave={saveAnnouncement} onStatusChange={changeAnnouncementStatus} />,
+    inventory: <Inventory state={state} canEdit={canWrite(activeRole, 'inventory')} onSave={saveInventoryItem} />,
     reports: <Reports state={state} role={activeRole} />,
     settings: <Settings state={state} role={activeRole} mode="production" onSaveProfile={saveProfile} onReset={() => undefined} />,
     users: <div className="module-page"><PageHeading eyebrow="TEAM & SECURITY" title="Church user access" description="Add IHTCMS users and manage access for this church. Super Admin access remains protected by database-enforced role checks." /><UserManagement client={client} churchId={context.churchId} currentUserId={context.userId} role={activeRole} onRefresh={refreshWorkspace} /></div>,
@@ -576,6 +675,7 @@ export function ProductionChurchApp() {
             {saving && <span className="live-saving-indicator">Saving…</span>}
             <InstallAppButton />
             <PushNotificationButton client={client} churchId={context.churchId} />
+            <button className="icon-button profile-shortcut" onClick={openProfileEditor} aria-label="Edit your profile" title="Edit your name and username"><UserRound size={18} /></button>
             <button className="icon-button password-shortcut" onClick={() => setShowPasswordModal(true)} aria-label="Change password" title="Change password"><KeyRound size={18} /></button>
             <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
             <label className="role-preview"><span>Role</span><select value={activeRole} onChange={(event) => setActiveRole(event.target.value as Role)} aria-label="Active church role">{context.roles.map((role) => <option value={role} key={role}>{ROLE_LABELS[role]}</option>)}</select><ChevronDown size={13} /></label>
@@ -584,7 +684,7 @@ export function ProductionChurchApp() {
         </header>
         <div className="live-ribbon"><span className="live-dot" /><strong>LIVE WORKSPACE</strong><span>Records are stored in Supabase and access is enforced by your assigned church role.</span></div>
         <main className="page-content" key={activeModule}>{moduleContent[activeModule]}</main>
-        <footer className="app-footer"><span>© 2026 IHTCMS</span><span>Live records · role-controlled access</span><button onClick={() => navigate('settings')}>Privacy &amp; settings</button></footer>
+        <footer className="app-footer"><span>© 2026 IHTCMS</span><span>Live records · role-controlled access</span><nav className="legal-footer-links" aria-label="Legal information"><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav><button onClick={() => navigate('settings')}>Settings</button></footer>
       </div>
       {toast && <div className="toast-message" role="status"><span><Check size={15} /></span>{toast}</div>}
       <Modal open={Boolean(loginBriefing)} title="Welcome back — here is what is new" description="A short, role-relevant briefing for your church workspace." onClose={() => setLoginBriefing(null)} size="md" footer={<Button onClick={() => setLoginBriefing(null)}>Continue to workspace</Button>}>
@@ -592,6 +692,13 @@ export function ProductionChurchApp() {
           {loginBriefing.announcements.length > 0 && <section className="login-briefing-section"><div className="login-briefing-heading"><Megaphone size={18} /><h3>New announcements</h3><span>{loginBriefing.announcements.length}</span></div>{loginBriefing.announcements.map((item) => <article className="login-briefing-card" key={item.id}><strong>{item.title}</strong><p>{item.body}</p>{item.publishedAt && <small>Published {new Intl.DateTimeFormat('en-GH', { day: 'numeric', month: 'short' }).format(new Date(item.publishedAt))}</small>}</article>)}{canAccess(activeRole, 'announcements') && <Button variant="secondary" onClick={() => { setLoginBriefing(null); navigate('announcements'); }}>Open announcements</Button>}</section>}
           {loginBriefing.programmeItems.length > 0 && <section className="login-briefing-section"><div className="login-briefing-heading"><CalendarDays size={18} /><h3>Upcoming programme preparation</h3><span>{loginBriefing.programmeItems.length}</span></div>{loginBriefing.programmeItems.map((item) => <article className="login-briefing-card" key={item.id}><strong>{item.title}</strong><p>{new Intl.DateTimeFormat('en-GH', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${item.startDate}T12:00:00`))}{item.startTime ? ` · ${item.startTime}` : ''}{item.venue ? ` · ${item.venue}` : ''}</p>{item.description && <small>{item.description}</small>}</article>)}{canAccess(activeRole, 'programme') && <Button variant="secondary" onClick={() => { setLoginBriefing(null); navigate('programme'); }}>Open programme</Button>}</section>}
         </div>}
+      </Modal>
+      <Modal open={showProfileModal} title="Your profile name" description="Separate your username, first name and last name. This changes your IHTCMS display name only; you still sign in with your email address." onClose={() => { if (!profileSaving) setShowProfileModal(false); }} size="sm" footer={<><Button variant="secondary" disabled={profileSaving} onClick={() => setShowProfileModal(false)}>Cancel</Button><Button type="submit" form="personal-profile-form" disabled={profileSaving}>{profileSaving ? 'Saving…' : 'Save profile'}</Button></>}>
+        <form id="personal-profile-form" className="user-create-form" onSubmit={savePersonalProfile}>
+          <Field label="Username" required hint="3–30 letters, numbers, dots, underscores or hyphens."><input autoComplete="nickname" value={profileDraft.username} onChange={(event) => setProfileDraft((current) => ({ ...current, username: event.target.value }))} pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,29}" maxLength={30} required /></Field>
+          <div className="user-name-fields"><Field label="First name" required><input autoComplete="given-name" value={profileDraft.firstName} onChange={(event) => setProfileDraft((current) => ({ ...current, firstName: event.target.value }))} maxLength={80} required /></Field><Field label="Last name" required><input autoComplete="family-name" value={profileDraft.lastName} onChange={(event) => setProfileDraft((current) => ({ ...current, lastName: event.target.value }))} maxLength={80} required /></Field></div>
+          {profileError && <p className="auth-error" role="alert">{profileError}</p>}
+        </form>
       </Modal>
       <Modal open={showPasswordModal} title="Change your password" description="Use a unique password that you do not share. This Supabase identity may also be used by other connected apps." onClose={() => setShowPasswordModal(false)} size="sm">
         <PasswordUpdateForm onSubmit={changePassword} forced={false} />
@@ -615,7 +722,7 @@ function SignInScreen({ email, password, busy, error, onEmail, onPassword, onSub
           {error && <p className="auth-error" role="alert">{error}</p>}
           <Button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in securely'}</Button>
         </form>
-        <div className="auth-footnote"><span><span className="live-dot" /> Database-backed records</span><p>Access is invitation-only. Public sign-up is disabled. Ask your church administrator to provision an account if you do not have one.</p></div>
+        <div className="auth-footnote"><span><span className="live-dot" /> Database-backed records</span><p>Access is invitation-only. Public sign-up is disabled. Ask your church administrator to provision an account if you do not have one.</p><nav className="legal-footer-links" aria-label="Legal information"><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav></div>
       </section>
     </main>
   );
