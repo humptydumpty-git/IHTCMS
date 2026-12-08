@@ -18,7 +18,7 @@ This plan follows the attached *Church Management System Analysis & Design Brief
 
 The user selected an existing Supabase project shared with ShopFloorPOS. IHTCMS is isolated in its own schema and the existing public/GraphQL API schemas and Auth settings were preserved. The three IHTCMS migrations have been applied, and the Vercel production environment uses only a public publishable key. The Vercel project remains SSO-protected.
 
-No IHTCMS church, first Super Admin or live church records have been created yet. The first administrator must already exist in shared Supabase Auth and be provisioned through the reviewed bootstrap procedure in `docs/deployment.md`. Public self-sign-up, invitation/role management UI, password recovery, sermon storage, email/SMS delivery and ministry management screens are not included. Test live role behavior with separate accounts before importing real data.
+The initial church and confirmed Super Admin have been provisioned in the selected live Supabase project using the guarded procedure in `docs/deployment.md`; tenant and account identifiers are intentionally omitted from source control. No member, visitor, attendance or financial records have been imported. Public self-sign-up, invitation/role management UI, password recovery, sermon storage, email/SMS delivery and ministry management screens are not included. Effective PostgREST exposure and live role behavior still need verification before importing real data.
 
 ## 2. Recommended architecture
 
@@ -106,7 +106,7 @@ Add event RSVP and capacity, sermon media storage, volunteer rosters, and (only 
 - [x] IHTCMS is isolated in the user-selected existing Supabase project; shared Auth/database/backup implications are documented. Consider a dedicated project later if independent ownership or recovery is required.
 - [x] Version-tracked IHTCMS migrations are applied; the schema is isolated from existing `public` tables and existing API schemas were retained.
 - [ ] Confirm live PostgREST API access to `ihtcms` while retaining `public` and `graphql_public` before onboarding users.
-- [ ] First church and Super Admin bootstrapped; no service-role secret in the browser.
+- [x] First church and Super Admin bootstrapped; no service-role secret in the browser.
 - [x] Supabase public sign-up remains disabled and Vercel production has only the URL and publishable key.
 - [ ] Sign-in, invitations, MFA and account recovery tested. Invitation, MFA and recovery UI are not currently included.
 - [ ] RLS tests pass for all roles and two separate church tenants, including attempted cross-tenant reads/writes.
