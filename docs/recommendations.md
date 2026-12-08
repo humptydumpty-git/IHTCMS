@@ -4,25 +4,30 @@ This plan follows the attached *Church Management System Analysis & Design Brief
 
 ## 1. Scope and current state
 
-### Included in the browser prototype
+### Production baseline implemented
 
-- Responsive workspace for member records, attendance, annual programme, basic income/expense tracking and sermon history.
-- High-value additions: visitor follow-up, internal announcements, summary reports and audit history.
-- Fictional seed data, CSV exports, a role-preview switcher and browser-local persistence for demonstrating workflows.
-- `ChurchState` domain interfaces in `lib/types.ts` and a tenant-aware PostgreSQL model in `supabase/migrations/202612080001_initial_church_management.sql`.
+- Responsive modules for members, attendance, programme, basic finance, sermons, visitors, announcements, reports and settings.
+- Supabase password sign-in, persistent sessions, authenticated reads/writes, role-aware navigation and database-enforced row-level security.
+- A separate `ihtcms` schema with 22 tables, 54 RLS policies, tenant-scoped relations, audit triggers, restricted lookup/aggregate functions and safe visitor conversion.
+- The requested member statuses: Active, Inactive, Transferred, Deceased, Left, Dead, No more with us and Travelled.
+- Default finance categories and service templates on church provisioning; a Super Admin/Admin workflow to assign Ushers to service templates.
+- Green-and-gold church palette, CSV exports and responsive production sign-in/access/error screens.
+- Fictional browser-local demo remains available only in local development without Supabase configuration. Production shows a setup notice rather than falling back to demo data.
 
-### Not yet production functionality
+### Remaining onboarding and rollout work
 
-The prototype has no real sign-in, server API, remote persistence, tenant bootstrap, storage bucket, email/SMS sender or server-enforced authorization. Its local role preview is for walkthroughs only. Do not use real personal, pastoral, visitor or giving data until the production-readiness checklist is complete.
+The user selected an existing Supabase project shared with ShopFloorPOS. IHTCMS is isolated in its own schema and the existing public/GraphQL API schemas and Auth settings were preserved. The three IHTCMS migrations have been applied, and the Vercel production environment uses only a public publishable key. The Vercel project remains SSO-protected.
+
+No IHTCMS church, first Super Admin or live church records have been created yet. The first administrator must already exist in shared Supabase Auth and be provisioned through the reviewed bootstrap procedure in `docs/deployment.md`. Public self-sign-up, invitation/role management UI, password recovery, sermon storage, email/SMS delivery and ministry management screens are not included. Test live role behavior with separate accounts before importing real data.
 
 ## 2. Recommended architecture
 
-1. **Web app:** Next.js App Router / React, responsive progressive enhancement. Treat the current local-storage data layer as a demo adapter only.
-2. **Authentication:** Supabase Auth, invitation-based staff onboarding, verified email and MFA for Super Admin, Pastor and Treasurer accounts. Turn off open sign-up unless leadership approves it.
-3. **Backend:** authenticated server actions or route handlers for sensitive operations; validate input, membership and role on every request. Do not trust a role selected by a browser.
-4. **Database:** PostgreSQL on a dedicated Supabase project. Every church-owned row carries `church_id`; use composite foreign keys and RLS to enforce tenant boundaries.
+1. **Web app:** Next.js App Router / React. The route uses the browser-only demo locally and the Supabase-backed production app when configured; production has a fail-closed setup state.
+2. **Authentication:** Supabase Auth password sign-in with public sign-up disabled. The current shared project configuration was left unchanged; use dashboard-created/invited accounts and consider MFA for Super Admin, Pastor and Treasurer.
+3. **Backend and authorization:** the browser Supabase client uses only a publishable key; PostgreSQL RLS enforces church membership and write scope. Sensitive operations use narrow SECURITY DEFINER RPCs. Never trust the role selector as authorization and never ship a service-role key to the browser.
+4. **Database:** PostgreSQL in the existing user-selected Supabase project, with IHTCMS objects isolated in `ihtcms`. Every church-owned row carries `church_id`; composite foreign keys and RLS enforce tenant boundaries. Consider a dedicated Supabase project later if separation, independent Auth or backup ownership becomes a priority.
 5. **Storage:** private Supabase Storage bucket for future sermon media, with signed URLs and size/type limits. Keep a media inventory and retention policy.
-6. **Hosting:** Vercel for the Next.js front end, Supabase for Auth/Postgres/Storage. Review data-region, latency, residency and recovery requirements with church leadership before choosing a region.
+6. **Hosting:** Vercel for the Next.js front end and Supabase for Auth/Postgres. The current production alias stays SSO-protected. Review data-region, latency, residency and recovery requirements before widening access.
 
 ## 3. Data models
 
@@ -41,21 +46,21 @@ The migration contains the core models plus the recommended follow-on entities:
 | Future programme tools | `event_registrations`, `volunteer_assignments` | Phase 3 RSVP/capacity and serving-roster support. These are modelled but not exposed in the MVP UI. |
 | Accountability | `audit_logs` | Sensitive member/finance changes record actor, action and changed-column names—not full private row snapshots. |
 
-The prototype's TypeScript `Member.notes` field exists for demo convenience; in the production schema it is intentionally separated into `pastoral_notes` with narrower RLS. The schema also provides restricted `attendance_member_lookup` and `finance_member_lookup` RPCs so Ushers/Treasurers do not need broad member-table reads.
+The TypeScript `Member.notes` field remains for demo compatibility; production pastoral notes are stored in the separate `pastoral_notes` table with narrower RLS. The schema provides restricted `attendance_member_lookup`, `finance_member_lookup`, aggregate finance/member functions and an admin-only usher lookup so Ushers/Treasurers do not need broad member-table reads.
 
 ## 4. Suggested access matrix
 
 | Role | Typical access | Write scope |
 | --- | --- | --- |
-| Super Admin | All modules, users and church configuration | All approved operations; cannot bypass database audit controls |
-| Pastor / Leadership | Overview, member directory, attendance, programme, sermons, visitors, announcements and reports | Sermons, programme, visitor care, notices and restricted pastoral notes; no finance ledger in the prototype |
+| Super Admin | All modules and church configuration | All approved operations; cannot bypass database audit controls. User invitations/role provisioning remain an administrative procedure outside the UI. |
+| Pastor / Leadership | Overview, member directory, attendance, programme, sermons, visitors, announcements and reports | Sermons, programme, visitor care, notices and restricted pastoral notes; month-level finance aggregates only, not the ledger |
 | Church Admin / Secretary | Members, attendance, programme, visitors, announcements and basic reports | Member operations, attendance, programme, visitor follow-up and notices |
 | Treasurer | Finance and reports; minimal member lookup for optional transaction links | Finance categories and transactions; no broad pastoral/member-note access |
 | Usher / Attendance | Attendance for assigned services; minimal member names for check-in | Service-scoped attendance capture only |
 | Ministry Leader | Assigned programme and notices | Programme items belonging to the ministry they lead |
 | Viewer | Read-only overview, programme, sermons, published announcements and reports | None |
 
-This is a recommended baseline, not a substitute for local leadership decisions. Apply and test the same policy in database RLS and server-side authorization. The SQL migration includes role policies, a restricted attendance lookup RPC, service assignments, and isolated pastoral notes. Validate the policies with real non-admin test accounts before importing data.
+This is a recommended baseline, not a substitute for local leadership decisions. Database RLS is authoritative; the browser UI is only a usability layer. The migrations include role policies, restricted lookup RPCs, service assignments and isolated pastoral notes. Validate every policy with real non-admin test accounts before importing data.
 
 ## 5. High-value recommendations
 
@@ -86,7 +91,7 @@ Confirm local workflows, roles, service/campus needs, data retention and report 
 
 ### Phase 1 — MVP production hardening
 
-Connect Supabase Auth and Postgres; implement server-side reads/writes; create tenant bootstrap and role-management procedures; validate RLS; add secure session handling; run import/export tests; train an Admin, Usher and Treasurer; pilot with anonymised data before a small live cohort.
+Finish the first church/Super Admin bootstrap, verify PostgREST schema exposure, and test sign-in and RLS using separate accounts for every role and a second test tenant. Add invitation, role-provisioning and password-recovery workflows through a trusted server-side/admin path. Run import/export and backup-restore tests; train an Admin, Usher and Treasurer; pilot with anonymised data before a small live cohort.
 
 ### Phase 2 — recommended additions
 
@@ -98,17 +103,19 @@ Add event RSVP and capacity, sermon media storage, volunteer rosters, and (only 
 
 ## 7. Production acceptance checklist
 
-- [ ] Supabase project is dedicated to IHTCMS and a suitable region/plan has been chosen.
-- [ ] Migration reviewed and applied through version-controlled migrations.
-- [ ] First church and Super Admin bootstrapped server-side; no service-role secret in the browser.
-- [ ] Sign-in, invitation, MFA and account recovery tested.
+- [x] IHTCMS is isolated in the user-selected existing Supabase project; shared Auth/database/backup implications are documented. Consider a dedicated project later if independent ownership or recovery is required.
+- [x] Version-tracked IHTCMS migrations are applied; the schema is isolated from existing `public` tables and existing API schemas were retained.
+- [ ] Confirm live PostgREST API access to `ihtcms` while retaining `public` and `graphql_public` before onboarding users.
+- [ ] First church and Super Admin bootstrapped; no service-role secret in the browser.
+- [x] Supabase public sign-up remains disabled and Vercel production has only the URL and publishable key.
+- [ ] Sign-in, invitations, MFA and account recovery tested. Invitation, MFA and recovery UI are not currently included.
 - [ ] RLS tests pass for all roles and two separate church tenants, including attempted cross-tenant reads/writes.
-- [ ] Pastor note, Treasurer lookup and Usher assigned-service boundaries are verified.
-- [ ] Audit events are generated for critical writes and avoid logging sensitive values.
+- [ ] Pastor-note, Treasurer lookup and Usher assigned-service boundaries are verified with live test accounts.
+- [ ] Audit events are verified for critical writes and contain no sensitive values.
 - [ ] Backups, retention and a successful restore drill are documented.
 - [ ] Privacy notice, consent, data-retention, incident-response and data-export procedures are approved.
 - [ ] Pilot users are trained; finance totals reconciled; paper/spreadsheet fallback is available.
-- [ ] Vercel production environment variables and Auth redirect URLs are set and reviewed.
+- [x] Vercel production environment variables are set and SSO protection is preserved; shared Supabase Auth redirect settings were left unchanged.
 
 ## 8. Open questions for church leadership
 

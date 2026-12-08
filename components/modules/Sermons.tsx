@@ -30,7 +30,7 @@ export function Sermons({ state, canEdit, onSave }: { state: ChurchState; canEdi
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const sermon: Sermon = {
-      id: editing?.id ?? `sermon-${crypto.randomUUID()}`,
+      id: editing?.id ?? crypto.randomUUID(),
       date: draft.date,
       startTime: draft.startTime,
       preacher: draft.preacher.trim(),

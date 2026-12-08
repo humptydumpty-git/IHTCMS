@@ -7,20 +7,21 @@ import { sessionAttendance } from '@/lib/seed';
 import type { ChurchState, ModuleKey, Role } from '@/lib/types';
 import { Avatar, Button, Panel, StatCard, StatusBadge } from '@/components/ui';
 
-export function Dashboard({ state, role, onNavigate }: { state: ChurchState; role: Role; onNavigate: (module: ModuleKey) => void }) {
+export function Dashboard({ state, role, onNavigate, actorName, demo = true }: { state: ChurchState; role: Role; onNavigate: (module: ModuleKey) => void; actorName?: string; demo?: boolean }) {
   const today = dateOnly();
-  const activeMembers = state.members.filter((member) => member.status === 'Active').length;
+  const activeMembers = state.activeMemberCount ?? state.members.filter((member) => member.status === 'Active').length;
   const latestSession = [...state.attendanceSessions].sort((a, b) => b.date.localeCompare(a.date))[0];
   const month = monthKey(today);
-  const income = state.transactions.filter((item) => item.type === 'Income' && item.date.startsWith(month)).reduce((total, item) => total + item.amount, 0);
-  const expenses = state.transactions.filter((item) => item.type === 'Expense' && item.date.startsWith(month)).reduce((total, item) => total + item.amount, 0);
+  const financeMonth = state.financeSummary?.find((summary) => summary.monthStart.startsWith(month));
+  const income = financeMonth?.incomeTotal ?? state.transactions.filter((item) => item.type === 'Income' && item.date.startsWith(month)).reduce((total, item) => total + item.amount, 0);
+  const expenses = financeMonth?.expenseTotal ?? state.transactions.filter((item) => item.type === 'Expense' && item.date.startsWith(month)).reduce((total, item) => total + item.amount, 0);
   const upcoming = state.programmeItems.filter((item) => item.startDate >= today && item.status === 'Planned').sort((a, b) => a.startDate.localeCompare(b.startDate)).slice(0, 4);
   const latestSermons = [...state.sermons].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
   const chartSessions = [...state.attendanceSessions].sort((a, b) => a.date.localeCompare(b.date)).slice(-7);
   const maxAttendance = Math.max(1, ...chartSessions.map(sessionAttendance));
   const publishedAnnouncements = state.announcements.filter((item) => item.status === 'Published').slice(0, 2);
   const canViewFinanceSummary = role === 'super_admin' || role === 'pastor' || role === 'treasurer';
-  const firstName = role === 'pastor' ? 'Pastor Michael' : role === 'treasurer' ? 'Akosua' : role === 'usher' ? 'Kojo' : 'Nana Ama';
+  const firstName = actorName?.trim().split(/\s+/)[0] || (role === 'pastor' ? 'Pastor Michael' : role === 'treasurer' ? 'Akosua' : role === 'usher' ? 'Kojo' : 'Nana Ama');
 
   return (
     <div className="module-page dashboard-page">
@@ -29,10 +30,10 @@ export function Dashboard({ state, role, onNavigate }: { state: ChurchState; rol
           <span className="welcome-overline"><span className="live-dot" /> YOUR CHURCH, IN RHYTHM</span>
           <h1>Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, {firstName}</h1>
           <p>Here is the latest from your church community. Small moments of care make a lasting difference.</p>
-          <div className="welcome-actions">
-            <Button onClick={() => onNavigate('attendance')}><Activity size={16} /> Record attendance</Button>
-            <button className="welcome-link" onClick={() => onNavigate('programme')}>View programme <ArrowRight size={15} /></button>
-          </div>
+          {(canAccess(role, 'attendance') || canAccess(role, 'programme')) && <div className="welcome-actions">
+            {canAccess(role, 'attendance') && <Button onClick={() => onNavigate('attendance')}><Activity size={16} /> Record attendance</Button>}
+            {canAccess(role, 'programme') && <button className="welcome-link" onClick={() => onNavigate('programme')}>View programme <ArrowRight size={15} /></button>}
+          </div>}
         </div>
         <div className="welcome-art" aria-hidden="true">
           <div className="art-sun" />
@@ -108,7 +109,7 @@ export function Dashboard({ state, role, onNavigate }: { state: ChurchState; rol
       </div>
 
       {canViewFinanceSummary && (
-        <Panel title="Stewardship snapshot" subtitle="A simple month-to-date overview — not a full accounting statement" action={<button className="panel-link" onClick={() => onNavigate('finance')}>Open ledger <ArrowRight size={14} /></button>} className="stewardship-panel">
+        <Panel title="Stewardship snapshot" subtitle="A simple month-to-date overview — not a full accounting statement" action={<button className="panel-link" onClick={() => onNavigate(canAccess(role, 'finance') ? 'finance' : 'reports')}>{canAccess(role, 'finance') ? 'Open ledger' : 'View report'} <ArrowRight size={14} /></button>} className="stewardship-panel">
           <div className="stewardship-row">
             <div className="stewardship-amount income"><span><ArrowUpRight size={15} /> Income</span><strong>{formatMoney(income, state.profile.currency)}</strong><small>Received this month</small></div>
             <div className="stewardship-amount expense"><span><ArrowDownRight size={15} /> Expenses</span><strong>{formatMoney(expenses, state.profile.currency)}</strong><small>Recorded this month</small></div>
@@ -117,7 +118,7 @@ export function Dashboard({ state, role, onNavigate }: { state: ChurchState; rol
         </Panel>
       )}
 
-      <div className="dashboard-footer-note"><Avatar name={state.profile.name} size="sm" /> A welcoming space to care for one another, faithfully. <StatusBadge tone="published">Demo data</StatusBadge></div>
+      <div className="dashboard-footer-note"><Avatar name={state.profile.name} size="sm" /> A welcoming space to care for one another, faithfully. <StatusBadge tone={demo ? 'published' : 'connected'}>{demo ? 'Demo data' : 'Live records'}</StatusBadge></div>
     </div>
   );
 }

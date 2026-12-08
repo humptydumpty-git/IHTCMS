@@ -4,7 +4,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { Archive, ArrowDownToLine, ChevronDown, ChevronRight, Mail, MoreHorizontal, Phone, Plus, Search, SlidersHorizontal, UsersRound } from 'lucide-react';
 import { downloadCsv } from '@/lib/csv';
 import { dateOnly, formatDate, formatNumber, formatShortDate, initials } from '@/lib/format';
-import type { ChurchState, Member, MemberStatus } from '@/lib/types';
+import { MEMBER_STATUSES, type ChurchState, type Member, type MemberStatus } from '@/lib/types';
 import { Avatar, Button, EmptyState, Field, Modal, PageHeading, StatusBadge, StatCard } from '@/components/ui';
 
 type MemberDraft = Omit<Member, 'id' | 'createdAt'>;
@@ -40,7 +40,7 @@ export function Members({ state, canEdit, canEditNotes, onSave, onArchive, onSav
   };
   const save = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const member: Member = { ...draft, notes: editing?.notes, id: editing?.id ?? `member-${crypto.randomUUID()}`, createdAt: editing?.createdAt ?? new Date().toISOString() };
+    const member: Member = { ...draft, notes: editing?.notes, id: editing?.id ?? crypto.randomUUID(), createdAt: editing?.createdAt ?? new Date().toISOString() };
     if (!member.dateOfBirth) delete member.dateOfBirth;
     if (!member.householdId) delete member.householdId;
     if (!member.archivedAt) delete member.archivedAt;
@@ -63,7 +63,7 @@ export function Members({ state, canEdit, canEditNotes, onSave, onArchive, onSav
           <div className="member-tools-intro"><div><h2>Member register</h2><p>Search, review and care for your church community.</p></div><span className="record-count">{filteredMembers.length} records</span></div>
           <div className="toolbar">
             <label className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name, phone or email" /><kbd>⌘ K</kbd></label>
-            <label className="select-control"><SlidersHorizontal size={15} /><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by member status"><option>All</option><option>Active</option><option>Inactive</option><option>Transferred</option><option>Deceased</option></select><ChevronDown size={14} /></label>
+            <label className="select-control"><SlidersHorizontal size={15} /><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by member status"><option>All</option>{MEMBER_STATUSES.map((status) => <option key={status}>{status}</option>)}</select><ChevronDown size={14} /></label>
             <label className="select-control gender-select"><select value={genderFilter} onChange={(event) => setGenderFilter(event.target.value)} aria-label="Filter by gender"><option>All</option><option>Female</option><option>Male</option><option>Prefer not to say</option></select><ChevronDown size={14} /></label>
             <Button variant="secondary" size="sm" onClick={() => downloadCsv('ihtcms-members.csv', [['Name', 'Gender', 'Phone', 'Email', 'Address', 'Member since', 'Status'], ...filteredMembers.map((member) => [member.fullName, member.gender, member.phone, member.email, member.address, member.memberSince, member.status])])}><ArrowDownToLine size={15} /> Export</Button>
           </div>
@@ -95,7 +95,7 @@ export function Members({ state, canEdit, canEditNotes, onSave, onArchive, onSav
           <Field label="Address" className="span-2"><input value={draft.address ?? ''} onChange={(event) => set('address', event.target.value)} placeholder="Neighbourhood, city" /></Field>
           <Field label="Household"><select value={draft.householdId ?? ''} onChange={(event) => set('householdId', event.target.value)}><option value="">No household linked</option>{state.households.map((household) => <option value={household.id} key={household.id}>{household.name}</option>)}</select></Field>
           <Field label="Member since" required><input type="date" value={draft.memberSince} onChange={(event) => set('memberSince', event.target.value)} required /></Field>
-          <Field label="Membership status"><select value={draft.status} onChange={(event) => set('status', event.target.value as MemberStatus)}><option>Active</option><option>Inactive</option><option>Transferred</option><option>Deceased</option></select></Field>
+          <Field label="Membership status"><select value={draft.status} onChange={(event) => set('status', event.target.value as MemberStatus)}>{MEMBER_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></Field>
         </form>
       </Modal>
 

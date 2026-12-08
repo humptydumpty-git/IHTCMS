@@ -189,7 +189,7 @@ export function ChurchApp() {
   };
   const convertVisitor = (visitor: Visitor) => {
     const member: Member = {
-      id: `member-${crypto.randomUUID()}`, fullName: visitor.fullName, gender: 'Prefer not to say', phone: visitor.phone, email: visitor.email, memberSince: dateOnly(), status: 'Active', notes: 'Welcomed into membership from visitor follow-up.', createdAt: new Date().toISOString(),
+      id: crypto.randomUUID(), fullName: visitor.fullName, gender: 'Prefer not to say', phone: visitor.phone, email: visitor.email, memberSince: dateOnly(), status: 'Active', notes: 'Welcomed into membership from visitor follow-up.', createdAt: new Date().toISOString(),
     };
     setState((current) => ({
       ...current,

@@ -14,55 +14,63 @@ const modules: Array<{ key: ModuleKey; label: string }> = [
 ];
 const roles = Object.keys(ROLE_LABELS) as Role[];
 
-export function Settings({ state, role, onSaveProfile, onReset }: { state: ChurchState; role: Role; onSaveProfile: (profile: ChurchProfile) => void; onReset: () => void }) {
+export function Settings({ state, role, onSaveProfile, onReset, mode = 'demo' }: { state: ChurchState; role: Role; onSaveProfile: (profile: ChurchProfile) => void | Promise<void>; onReset: () => void; mode?: 'demo' | 'production' }) {
   const [profile, setProfile] = useState<ChurchProfile>(state.profile);
   const [showReset, setShowReset] = useState(false);
   const [saved, setSaved] = useState(false);
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const [saveError, setSaveError] = useState('');
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onSaveProfile(profile);
-    setSaved(true);
-    window.setTimeout(() => setSaved(false), 2200);
+    setSaved(false);
+    setSaveError('');
+    try {
+      await onSaveProfile(profile);
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 2200);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'The church profile could not be saved.');
+    }
   };
   const exportBackup = () => {
-    const rows = [['IHTCMS demo backup', new Date().toISOString()], ['Data section', 'Record count'], ...Object.entries(state).filter(([, value]) => Array.isArray(value)).map(([key, value]) => [key, (value as unknown[]).length])];
+    const rows = [[`IHTCMS ${mode === 'demo' ? 'demo' : 'production'} inventory`, new Date().toISOString()], ['Data section', 'Record count'], ...Object.entries(state).filter(([, value]) => Array.isArray(value)).map(([key, value]) => [key, (value as unknown[]).length])];
     downloadCsv('ihtcms-data-inventory.csv', rows);
   };
 
   return (
     <div className="module-page">
-      <PageHeading eyebrow="WORKSPACE & SECURITY" title="Settings" description="Manage the church profile, review role boundaries and understand how this demo stores data." />
-      <div className="settings-banner"><span><ShieldCheck size={21} /></span><div><strong>Access is role-aware in this demo.</strong><p>Production use needs verified sign-in, server-enforced authorization and private database policies. This browser-only workspace is for testing workflows.</p></div><StatusBadge tone="draft">Demo mode</StatusBadge></div>
+      <PageHeading eyebrow="WORKSPACE & SECURITY" title="Settings" description={mode === 'demo' ? 'Manage the church profile, review role boundaries and understand how this demo stores data.' : 'Manage the church profile and review the security boundaries protecting live records.'} />
+      <div className="settings-banner"><span><ShieldCheck size={21} /></span><div><strong>{mode === 'demo' ? 'Access is role-aware in this demo.' : 'Supabase Auth and row-level security protect live access.'}</strong><p>{mode === 'demo' ? 'Production use needs verified sign-in, server-enforced authorization and private database policies. This browser-only workspace is for testing workflows.' : 'Records are stored in the IHTCMS schema. Database policies enforce church membership, role access, pastoral-note privacy and finance boundaries.'}</p></div><StatusBadge tone={mode === 'demo' ? 'draft' : 'connected'}>{mode === 'demo' ? 'Demo mode' : 'Production'}</StatusBadge></div>
       <div className="settings-grid">
         <Panel title="Church profile" subtitle="Shown in the workspace and financial summaries">
           <form className="settings-form" onSubmit={submit}>
             <Field label="Church name" required><input value={profile.name} onChange={(event) => setProfile((current) => ({ ...current, name: event.target.value }))} required /></Field>
             <Field label="Location"><input value={profile.location} onChange={(event) => setProfile((current) => ({ ...current, location: event.target.value }))} /></Field>
             <div className="settings-form-row"><Field label="Currency"><select value={profile.currency} onChange={(event) => setProfile((current) => ({ ...current, currency: event.target.value as ChurchProfile['currency'] }))}><option value="GHS">GHS · Ghana cedi</option><option value="USD">USD · US dollar</option><option value="GBP">GBP · Pound sterling</option><option value="NGN">NGN · Naira</option></select></Field><Field label="Timezone"><select value={profile.timezone} onChange={(event) => setProfile((current) => ({ ...current, timezone: event.target.value }))}><option value="Africa/Accra">Africa/Accra</option><option value="UTC">UTC</option><option value="Africa/Lagos">Africa/Lagos</option><option value="Europe/London">Europe/London</option></select></Field></div>
-            <div className="settings-save-row"><span>{saved ? <><Check size={14} /> Saved to this browser</> : 'Local demo settings only'}</span><Button type="submit">Save profile</Button></div>
+            {saveError && <p className="auth-error" role="alert">{saveError}</p>}
+            <div className="settings-save-row"><span>{saved ? <><Check size={14} /> Saved to {mode === 'demo' ? 'this browser' : 'Supabase'}</> : mode === 'demo' ? 'Local demo settings only' : 'Changes require Super Admin access'}</span><Button type="submit">Save profile</Button></div>
           </form>
         </Panel>
 
-        <Panel title="Data & backup" subtitle="Simple safeguards for the current demo workspace">
-          <div className="data-safeguard-list"><div><span className="safeguard-icon"><Database size={16} /></span><div><strong>Browser storage</strong><p>Demo records live in this browser's local storage. Clearing browser data removes them.</p></div></div><div><span className="safeguard-icon"><ArrowDownToLine size={16} /></span><div><strong>Export before sharing</strong><p>CSV exports are available in Members, Attendance, Finance and Reports.</p></div></div><div><span className="safeguard-icon"><KeyRound size={16} /></span><div><strong>No production login</strong><p>Do not enter real pastoral notes, member details or giving data in this demo.</p></div></div></div>
-          <div className="settings-button-row"><Button variant="secondary" onClick={exportBackup}><ArrowDownToLine size={15} /> Export data inventory</Button><Button variant="danger" onClick={() => setShowReset(true)}><RotateCcw size={15} /> Reset demo data</Button></div>
+        <Panel title="Data & backup" subtitle={mode === 'demo' ? 'Simple safeguards for the current demo workspace' : 'Production records are stored in the church database'}>
+          <div className="data-safeguard-list"><div><span className="safeguard-icon"><Database size={16} /></span><div><strong>{mode === 'demo' ? 'Browser storage' : 'Supabase database'}</strong><p>{mode === 'demo' ? "Demo records live in this browser's local storage. Clearing browser data removes them." : 'Live records are saved to the isolated IHTCMS schema and protected by row-level security.'}</p></div></div><div><span className="safeguard-icon"><ArrowDownToLine size={16} /></span><div><strong>Export before sharing</strong><p>CSV exports are available in Members, Attendance, Finance and Reports.</p></div></div><div><span className="safeguard-icon"><KeyRound size={16} /></span><div><strong>{mode === 'demo' ? 'No production login' : 'Authenticated access'}</strong><p>{mode === 'demo' ? 'Do not enter real pastoral notes, member details or giving data in this demo.' : 'Sign-in uses Supabase Auth. Never share your password; access is granted by church role.'}</p></div></div></div>
+          <div className="settings-button-row"><Button variant="secondary" onClick={exportBackup}><ArrowDownToLine size={15} /> Export data inventory</Button>{mode === 'demo' && <Button variant="danger" onClick={() => setShowReset(true)}><RotateCcw size={15} /> Reset demo data</Button>}</div>
         </Panel>
 
         <Panel title="Role access overview" subtitle="Suggested access boundaries from the analysis brief" className="role-matrix-panel">
           <div className="role-matrix-scroll"><table className="role-matrix"><thead><tr><th>Role</th>{modules.map((module) => <th key={module.key}>{module.label}</th>)}</tr></thead><tbody>{roles.map((item) => <tr key={item}><th>{ROLE_LABELS[item]}</th>{modules.map((module) => <td key={module.key}><span className={`role-cell ${canAccess(item, module.key) ? (canWrite(item, module.key) ? 'write' : 'read') : 'none'}`}>{canAccess(item, module.key) ? canWrite(item, module.key) ? 'Edit' : 'View' : '—'}</span></td>)}</tr>)}</tbody></table></div>
           <div className="role-matrix-legend"><span><i className="write-dot" /> Edit / manage</span><span><i className="read-dot" /> Read-only</span><span><i className="none-dot" /> No access</span></div>
-          <p className="matrix-note">Ministry leaders should only see their assigned ministry's activities once group-level access is implemented. Usher service assignment is not enforced in this demo.</p>
+          <p className="matrix-note">{mode === 'demo' ? "Ministry leaders should only see their assigned ministry's activities once group-level access is implemented. Usher service assignment is not enforced in this demo." : 'Database row-level security enforces church membership, finance privacy, pastoral-note access and assigned usher services.'}</p>
         </Panel>
 
-        <Panel title="Recent audit activity" subtitle="Critical demo actions are recorded locally" action={<span className="upcoming-count">{state.auditLogs.length} entries</span>}>
+        <Panel title="Recent audit activity" subtitle={mode === 'demo' ? 'Critical demo actions are recorded locally' : 'Sensitive writes and workspace activity are retained in Supabase'} action={<span className="upcoming-count">{state.auditLogs.length} entries</span>}>
           <div className="audit-list">{[...state.auditLogs].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 7).map((entry) => <div className="audit-row" key={entry.id}><span className="audit-mark"><Sparkles size={13} /></span><div><strong>{entry.summary}</strong><small>{entry.actorName} · {entry.action} {entry.entity.toLowerCase()}</small></div><span className="audit-time" title={formatDate(entry.occurredAt.slice(0, 10))}>{timeAgo(entry.occurredAt)}</span></div>)}</div>
         </Panel>
       </div>
       <div className="settings-bottom-note"><UsersRound size={15} /><span>Before rollout: confirm who owns member records, define a retention policy and train users on role boundaries.</span></div>
 
-      <Modal open={showReset} title="Reset demo workspace?" description="This restores the sample records and clears any changes saved in this browser." onClose={() => setShowReset(false)} size="sm" footer={<><Button variant="secondary" onClick={() => setShowReset(false)}>Keep my data</Button><Button variant="danger" onClick={() => { onReset(); setShowReset(false); }}>Reset demo data</Button></>}>
+      {mode === 'demo' && <Modal open={showReset} title="Reset demo workspace?" description="This restores the sample records and clears any changes saved in this browser." onClose={() => setShowReset(false)} size="sm" footer={<><Button variant="secondary" onClick={() => setShowReset(false)}>Keep my data</Button><Button variant="danger" onClick={() => { onReset(); setShowReset(false); }}>Reset demo data</Button></>}>
         <p className="confirm-copy">Your local edits will be replaced by the original fictional demo data. This does not affect any server or database.</p>
-      </Modal>
+      </Modal>}
     </div>
   );
 }
