@@ -10,7 +10,7 @@ import { Button, EmptyState, Field, Modal, PageHeading, Panel, StatCard, StatusB
 interface TransactionDraft { date: string; type: TransactionType; categoryId: string; amount: string; description: string; memberId: string }
 const blankTransaction = (): TransactionDraft => ({ date: dateOnly(), type: 'Income', categoryId: '', amount: '', description: '', memberId: '' });
 
-export function Finance({ state, canEdit, actorName, onAdd }: { state: ChurchState; canEdit: boolean; actorName: string; onAdd: (transaction: FinancialTransaction) => void }) {
+export function Finance({ state, canEdit, actorName, onAdd, mode = 'demo' }: { state: ChurchState; canEdit: boolean; actorName: string; onAdd: (transaction: FinancialTransaction) => void; mode?: 'demo' | 'production' }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [draft, setDraft] = useState<TransactionDraft>(blankTransaction());
   const [query, setQuery] = useState('');
@@ -41,7 +41,7 @@ export function Finance({ state, canEdit, actorName, onAdd }: { state: ChurchSta
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const transaction: FinancialTransaction = {
-      id: `txn-${crypto.randomUUID()}`,
+      id: crypto.randomUUID(),
       date: draft.date,
       type: draft.type,
       categoryId: draft.categoryId,
@@ -75,7 +75,7 @@ export function Finance({ state, canEdit, actorName, onAdd }: { state: ChurchSta
             const linkedMember = state.members.find((member) => member.id === item.memberId);
             return <tr key={item.id}><td>{formatDate(item.date, { day: 'numeric', month: 'short', year: 'numeric' })}</td><td><strong className="ledger-description">{item.description}</strong>{linkedMember && <small className="ledger-member">Linked to {linkedMember.fullName}</small>}</td><td><span className="category-chip"><i style={{ background: category?.color }} />{category?.name ?? 'Uncategorised'}</span></td><td><StatusBadge>{item.type}</StatusBadge></td><td className={`amount ${item.type === 'Income' ? 'income-text' : 'expense-text'}`}>{item.type === 'Income' ? '+' : '−'}{formatMoney(item.amount, state.profile.currency)}</td><td>{item.recordedBy}</td></tr>;
           })}</tbody></table></div> : <EmptyState title="No transactions found" description="Try another filter, or record the first transaction for this period." icon={HandCoins} />}
-          <div className="table-footer"><span>{visibleTransactions.length} transactions shown</span><span>Entries are saved in this browser demo. Export regularly for safekeeping.</span></div>
+          <div className="table-footer"><span>{visibleTransactions.length} transactions shown</span><span>{mode === 'demo' ? 'Entries are saved in this browser demo. Export regularly for safekeeping.' : 'Entries are saved securely to Supabase. Export regularly for your records.'}</span></div>
         </Panel>
 
         <Panel title="By category" subtitle="Transaction mix in the selected period" className="category-breakdown-panel">

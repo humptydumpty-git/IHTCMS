@@ -1,0 +1,452 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Activity, Bell, BookOpen, CalendarDays, Check, Church, ClipboardCheck, HandCoins, LayoutDashboard, LogOut, Menu, Megaphone, Settings2, UserRoundPlus, UsersRound, X, BarChart3, ChevronDown } from 'lucide-react';
+import type { User } from '@supabase/supabase-js';
+import { Announcements } from '@/components/modules/Announcements';
+import { Attendance } from '@/components/modules/Attendance';
+import { Dashboard } from '@/components/modules/Dashboard';
+import { Finance } from '@/components/modules/Finance';
+import { Members } from '@/components/modules/Members';
+import { Programme } from '@/components/modules/Programme';
+import { Reports } from '@/components/modules/Reports';
+import { Sermons } from '@/components/modules/Sermons';
+import { Settings } from '@/components/modules/Settings';
+import { Visitors } from '@/components/modules/Visitors';
+import { Avatar, Button, Field } from '@/components/ui';
+import { canAccess, canWrite, visibleModules } from '@/lib/permissions';
+import { getSupabaseClient } from '@/lib/supabase';
+import { loadProductionContext, loadProductionState, NoIhtcmsMembershipError, toAnnouncementRow, toAnnouncementStatus, toAttendanceRow, toFinancialRow, toMemberRow, toProgrammeRow, toProgrammeStatus, toSermonRow, toVisitorRow, toVisitorStatus, type ProductionContext } from '@/lib/production-data';
+import { ROLE_LABELS, type Announcement, type AnnouncementStatus, type AttendanceSession, type ChurchProfile, type ChurchState, type FinancialTransaction, type Member, type ModuleKey, type ProgrammeItem, type ProgrammeStatus, type Role, type Sermon, type Visitor, type VisitorStatus } from '@/lib/types';
+
+const navItems: Array<{ key: ModuleKey; label: string; icon: typeof LayoutDashboard; group: 'workspace' | 'community' }> = [
+  { key: 'dashboard', label: 'Overview', icon: LayoutDashboard, group: 'workspace' },
+  { key: 'members', label: 'Members', icon: UsersRound, group: 'community' },
+  { key: 'attendance', label: 'Attendance', icon: ClipboardCheck, group: 'community' },
+  { key: 'programme', label: 'Programme', icon: CalendarDays, group: 'community' },
+  { key: 'finance', label: 'Finance', icon: HandCoins, group: 'community' },
+  { key: 'sermons', label: 'Sermons', icon: BookOpen, group: 'community' },
+  { key: 'visitors', label: 'Visitors', icon: UserRoundPlus, group: 'community' },
+  { key: 'announcements', label: 'Announcements', icon: Megaphone, group: 'community' },
+  { key: 'reports', label: 'Reports', icon: BarChart3, group: 'workspace' },
+  { key: 'settings', label: 'Settings', icon: Settings2, group: 'workspace' },
+];
+const titleFor: Record<ModuleKey, string> = {
+  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', reports: 'Reports', settings: 'Settings',
+};
+
+export function ProductionChurchApp() {
+  const client = useMemo(() => getSupabaseClient(), []);
+  const authVersion = useRef(0);
+  const [screen, setScreen] = useState<'checking' | 'signed-out' | 'loading' | 'ready' | 'no-membership' | 'error'>('checking');
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [context, setContext] = useState<ProductionContext | null>(null);
+  const [state, setState] = useState<ChurchState | null>(null);
+  const [activeRole, setActiveRole] = useState<Role>('viewer');
+  const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState('');
+  const [screenError, setScreenError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState('');
+
+  const bootstrap = useCallback(async (user: User) => {
+    const version = ++authVersion.current;
+    setScreen('loading');
+    setScreenError('');
+    try {
+      const nextContext = await loadProductionContext(client, user);
+      const nextState = await loadProductionState(client, nextContext);
+      if (version !== authVersion.current) return;
+      setCurrentUser(user);
+      setContext(nextContext);
+      setState(nextState);
+      setActiveRole(nextContext.role);
+      setActiveModule('dashboard');
+      setScreen('ready');
+    } catch (error) {
+      if (version !== authVersion.current) return;
+      setContext(null);
+      setState(null);
+      if (error instanceof NoIhtcmsMembershipError) {
+        setScreen('no-membership');
+      } else {
+        setScreenError(error instanceof Error ? error.message : 'IHTCMS could not load your workspace.');
+        setScreen('error');
+      }
+    }
+  }, [client]);
+
+  useEffect(() => {
+    let active = true;
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      if (!session) {
+        authVersion.current += 1;
+        setCurrentUser(null);
+        setContext(null);
+        setState(null);
+        setScreen('signed-out');
+        return;
+      }
+      setCurrentUser(session.user);
+      window.setTimeout(() => { if (active) void bootstrap(session.user); }, 0);
+    });
+
+    void client.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) {
+        setScreenError(error.message);
+        setScreen('error');
+      } else if (data.session) {
+        setCurrentUser(data.session.user);
+        void bootstrap(data.session.user);
+      } else {
+        setScreen('signed-out');
+      }
+    });
+
+    return () => {
+      active = false;
+      authVersion.current += 1;
+      subscription.unsubscribe();
+    };
+  }, [client, bootstrap]);
+
+  useEffect(() => {
+    if (!canAccess(activeRole, activeModule)) setActiveModule('dashboard');
+  }, [activeRole, activeModule]);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => setToast(''), 3000);
+  }, []);
+
+  const signIn = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setLoginError('');
+    setLoginBusy(true);
+    try {
+      const { error } = await client.auth.signInWithPassword({ email: loginEmail.trim(), password: loginPassword });
+      if (error) setLoginError('Unable to sign in. Check your email and password, or ask the system administrator to confirm your account.');
+    } catch {
+      setLoginError('The sign-in service could not be reached. Check your connection and try again.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const signOut = async () => {
+    await client.auth.signOut();
+    authVersion.current += 1;
+    setCurrentUser(null);
+    setContext(null);
+    setState(null);
+    setScreen('signed-out');
+    setActiveModule('dashboard');
+  };
+
+  const runMutation = useCallback((message: string, write: () => Promise<void>) => {
+    if (!context) return;
+    setSaving(true);
+    void (async () => {
+      try {
+        await write();
+        const refreshed = await loadProductionState(client, context);
+        setState(refreshed);
+        showToast(message);
+      } catch (error) {
+        showToast(error instanceof Error ? `Not saved: ${error.message}` : 'Not saved. Check your access and try again.');
+      } finally {
+        setSaving(false);
+      }
+    })();
+  }, [client, context, showToast]);
+
+  const saveMember = (member: Member) => runMutation('Member record saved to Supabase.', async () => {
+    const { error } = await (client as any).from('members')
+      .upsert(toMemberRow(member, context!.churchId, context!.userId), { onConflict: 'id' })
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
+  const archiveMember = (id: string) => runMutation('Member record archived. Historical references remain intact.', async () => {
+    const { error } = await (client as any).from('members')
+      .update({ status: 'inactive', archived_at: new Date().toISOString(), updated_by: context!.userId })
+      .eq('church_id', context!.churchId)
+      .eq('id', id)
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
+  const savePastoralNote = (id: string, note: string) => runMutation('Pastoral note saved for authorized leadership.', async () => {
+    const db = client as any;
+    const { data: existing, error: lookupError } = await db.from('pastoral_notes')
+      .select('id')
+      .eq('church_id', context!.churchId)
+      .eq('member_id', id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (lookupError) throw new Error(lookupError.message);
+    const result = existing
+      ? await db.from('pastoral_notes').update({ note }).eq('church_id', context!.churchId).eq('id', existing.id).select('id').single()
+      : await db.from('pastoral_notes').insert({ church_id: context!.churchId, member_id: id, note: note.trim(), created_by: context!.userId }).select('id').single();
+    if (result.error) throw new Error(result.error.message);
+  });
+
+  const createSession = (session: AttendanceSession) => runMutation('Attendance record saved to Supabase.', async () => {
+    const { error } = await (client as any).from('attendance_sessions')
+      .insert(toAttendanceRow(session, context!.churchId, context!.userId))
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
+  const assignUsherToService = (serviceId: string, userId: string) => runMutation('Usher assignment saved.', async () => {
+    const { error } = await (client as any).from('service_user_assignments')
+      .upsert({ church_id: context!.churchId, service_id: serviceId, user_id: userId, is_active: true }, { onConflict: 'church_id,service_id,user_id' })
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
+  const removeUsherAssignment = (serviceId: string, userId: string) => runMutation('Usher assignment removed.', async () => {
+    const { error } = await (client as any).from('service_user_assignments')
+      .delete()
+      .eq('church_id', context!.churchId)
+      .eq('service_id', serviceId)
+      .eq('user_id', userId)
+      .select('id');
+    if (error) throw new Error(error.message);
+  });
+
+  const toggleAttendance = (sessionId: string, memberId: string) => runMutation('Member check-in updated.', async () => {
+    const session = state?.attendanceSessions.find((item) => item.id === sessionId);
+    if (!session) throw new Error('The selected service could not be found. Refresh and try again.');
+    const db = client as any;
+    if (session.memberIds.includes(memberId)) {
+      const { data, error } = await db.from('attendance_records')
+        .delete()
+        .eq('church_id', context!.churchId)
+        .eq('session_id', sessionId)
+        .eq('member_id', memberId)
+        .select('id');
+      if (error) throw new Error(error.message);
+      if (!data?.length) throw new Error('You are not assigned to remove check-ins for this service.');
+    } else {
+      const { error } = await db.from('attendance_records').insert({
+        church_id: context!.churchId,
+        session_id: sessionId,
+        member_id: memberId,
+        checked_in_by: context!.userId,
+      }).select('id').single();
+      if (error) throw new Error(error.message);
+    }
+  });
+
+  const saveProgramme = (item: ProgrammeItem) => runMutation('Programme item saved to Supabase.', async () => {
+    const { error } = await (client as any).from('programme_items')
+      .upsert(toProgrammeRow(item, context!.churchId, context!.userId), { onConflict: 'id' })
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
+  const changeProgrammeStatus = (id: string, status: ProgrammeStatus) => runMutation('Programme status updated.', async () => {
+    const { error } = await (client as any).from('programme_items')
+      .update({ status: toProgrammeStatus(status), updated_at: new Date().toISOString() })
+      .eq('church_id', context!.churchId)
+      .eq('id', id)
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
+  const addTransaction = (transaction: FinancialTransaction) => runMutation('Finance entry saved to Supabase.', async () => {
+    const { error } = await (client as any).from('financial_transactions')
+      .insert(toFinancialRow(transaction, context!.churchId, context!.userId))
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
+  const saveSermon = (sermon: Sermon) => runMutation('Sermon saved to Supabase.', async () => {
+    const { error } = await (client as any).from('sermons')
+      .upsert(toSermonRow(sermon, context!.churchId, context!.userId), { onConflict: 'id' })
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
+  const addVisitor = (visitor: Visitor) => runMutation('Visitor follow-up saved to Supabase.', async () => {
+    const { error } = await (client as any).from('visitors')
+      .insert(toVisitorRow(visitor, context!.churchId, context!.userId))
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
+  const changeVisitorStatus = (id: string, status: VisitorStatus) => runMutation('Visitor follow-up status updated.', async () => {
+    const { error } = await (client as any).from('visitors')
+      .update({ follow_up_status: toVisitorStatus(status), updated_at: new Date().toISOString() })
+      .eq('church_id', context!.churchId)
+      .eq('id', id)
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
+  const convertVisitor = (visitor: Visitor) => runMutation('Visitor welcomed into the member register.', async () => {
+    const { error } = await (client as any).rpc('convert_visitor', { _church_id: context!.churchId, _visitor_id: visitor.id });
+    if (error) throw new Error(error.message);
+  });
+
+  const saveAnnouncement = (announcement: Announcement) => runMutation('Announcement saved to Supabase.', async () => {
+    const { error } = await (client as any).from('announcements')
+      .upsert(toAnnouncementRow(announcement, context!.churchId, context!.userId), { onConflict: 'id' })
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
+  const changeAnnouncementStatus = (id: string, status: AnnouncementStatus) => runMutation('Announcement status updated.', async () => {
+    const current = state?.announcements.find((item) => item.id === id);
+    const publishedAt = status === 'Published' ? current?.publishedAt ?? new Date().toISOString() : current?.publishedAt ?? null;
+    const { error } = await (client as any).from('announcements')
+      .update({ status: toAnnouncementStatus(status), published_at: publishedAt })
+      .eq('church_id', context!.churchId)
+      .eq('id', id)
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+  });
+
+  const saveProfile = async (profile: ChurchProfile) => {
+    if (!context) throw new Error('Your church session has expired. Sign in again.');
+    const { error } = await (client as any).from('churches')
+      .update({ name: profile.name.trim(), location: profile.location.trim() || null, currency: profile.currency, timezone: profile.timezone })
+      .eq('id', context.churchId)
+      .select('id')
+      .single();
+    if (error) throw new Error(error.message);
+    const refreshed = await loadProductionState(client, context);
+    setState(refreshed);
+    showToast('Church profile updated.');
+  };
+
+  const navigate = (module: ModuleKey) => {
+    if (!canAccess(activeRole, module)) return;
+    setActiveModule(module);
+    setSidebarOpen(false);
+  };
+
+  if (screen === 'checking' || screen === 'loading') {
+    return <AccessLoading message={screen === 'checking' ? 'Checking your secure session…' : 'Loading your church workspace…'} />;
+  }
+  if (screen === 'signed-out') {
+    return <SignInScreen email={loginEmail} password={loginPassword} busy={loginBusy} error={loginError} onEmail={setLoginEmail} onPassword={setLoginPassword} onSubmit={signIn} />;
+  }
+  if (screen === 'no-membership') {
+    return <AccessMessage title="IHTCMS access is pending" description={`The account ${currentUser?.email ?? ''} is not assigned to a church workspace yet. A church Super Admin must provision your IHTCMS role.`} action={<Button variant="secondary" onClick={() => void signOut()}><LogOut size={15} /> Sign out</Button>} />;
+  }
+  if (screen === 'error') {
+    return <AccessMessage title="Workspace could not be loaded" description={screenError || 'Please try again. If the issue continues, contact the system administrator.'} action={<><Button variant="secondary" onClick={() => void signOut()}><LogOut size={15} /> Sign out</Button><Button onClick={() => currentUser && void bootstrap(currentUser)}>Try again</Button></>} />;
+  }
+  if (!context || !state || !currentUser) return <AccessLoading message="Preparing your workspace…" />;
+
+  const actorName = context.actorName;
+  const availableModules = visibleModules(activeRole);
+  const workspaceItems = navItems.filter((item) => item.group === 'workspace' && availableModules.includes(item.key));
+  const communityItems = navItems.filter((item) => item.group === 'community' && availableModules.includes(item.key));
+  const programmeCanEdit = canWrite(activeRole, 'programme') && (activeRole !== 'ministry_leader' || Boolean(state.ministries?.some((item) => item.isActive)));
+  const moduleContent: Record<ModuleKey, ReactNode> = {
+    dashboard: <Dashboard state={state} role={activeRole} actorName={actorName} demo={false} onNavigate={navigate} />,
+    members: <Members state={state} canEdit={canWrite(activeRole, 'members')} canEditNotes={activeRole === 'super_admin' || activeRole === 'pastor'} onSave={saveMember} onArchive={archiveMember} onSaveNotes={savePastoralNote} />,
+    attendance: <Attendance state={state} canEdit={canWrite(activeRole, 'attendance')} canCreate={activeRole === 'super_admin' || activeRole === 'admin'} canManageAssignments={activeRole === 'super_admin' || activeRole === 'admin'} editableSessionIds={state.editableAttendanceSessionIds} actorName={actorName} mode="production" onCreate={createSession} onToggleMember={toggleAttendance} onAssignUsher={assignUsherToService} onRemoveUsherAssignment={removeUsherAssignment} />,
+    programme: <Programme state={state} canEdit={programmeCanEdit} mode="production" defaultMinistryId={activeRole === 'ministry_leader' ? state.ministries?.find((ministry) => ministry.isActive)?.id : undefined} allowChurchWide={activeRole !== 'ministry_leader'} onSave={saveProgramme} onStatusChange={changeProgrammeStatus} />,
+    finance: <Finance state={state} canEdit={canWrite(activeRole, 'finance')} actorName={actorName} onAdd={addTransaction} mode="production" />,
+    sermons: <Sermons state={state} canEdit={canWrite(activeRole, 'sermons')} onSave={saveSermon} />,
+    visitors: <Visitors state={state} canEdit={canWrite(activeRole, 'visitors')} canConvert={activeRole === 'super_admin' || activeRole === 'admin'} onAdd={addVisitor} onStatusChange={changeVisitorStatus} onConvert={convertVisitor} />,
+    announcements: <Announcements state={state} canEdit={canWrite(activeRole, 'announcements')} actorName={actorName} onSave={saveAnnouncement} onStatusChange={changeAnnouncementStatus} />,
+    reports: <Reports state={state} role={activeRole} />,
+    settings: <Settings state={state} role={activeRole} mode="production" onSaveProfile={saveProfile} onReset={() => undefined} />,
+  };
+  const today = new Intl.DateTimeFormat('en-GH', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
+
+  return (
+    <div className={`app-shell ${sidebarOpen ? 'sidebar-is-open' : ''}`}>
+      <div className="mobile-overlay" onClick={() => setSidebarOpen(false)} />
+      <aside className="sidebar">
+        <div className="brand-row"><div className="brand-icon"><Church size={21} strokeWidth={1.8} /></div><div className="brand-type"><strong>IHTCMS</strong><span>CHURCH MANAGEMENT</span></div><button className="sidebar-close icon-button" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={18} /></button></div>
+        <div className="church-switcher"><span className="church-switcher-mark"><Church size={16} /></span><span><strong>{state.profile.name}</strong><small>{state.profile.location || 'Church workspace'}</small></span></div>
+        <div className="nav-scroll">
+          <nav aria-label="Main navigation">
+            {workspaceItems.length > 0 && <><span className="nav-section-label">WORKSPACE</span>{workspaceItems.map((item) => <NavigationItem key={item.key} item={item} active={activeModule === item.key} onClick={() => navigate(item.key)} />)}</>}
+            {communityItems.length > 0 && <><span className="nav-section-label community-label">CHURCH LIFE</span>{communityItems.map((item) => <NavigationItem key={item.key} item={item} active={activeModule === item.key} badgeCount={item.key === 'visitors' ? state.visitors.filter((visitor) => visitor.followUpStatus === 'New').length : undefined} onClick={() => navigate(item.key)} />)}</>}
+          </nav>
+        </div>
+        <div className="sidebar-bottom">
+          <div className="sidebar-help"><span className="help-spark"><Activity size={16} /></span><strong>Live church workspace</strong><small>Securely stored in Supabase</small></div>
+          <div className="sidebar-user"><Avatar name={actorName} size="sm" tone="mint" /><div><strong>{actorName}</strong><small>{ROLE_LABELS[activeRole]}</small></div><button className="icon-button" onClick={() => void signOut()} title="Sign out" aria-label="Sign out"><LogOut size={15} /></button></div>
+        </div>
+      </aside>
+
+      <div className="main-column">
+        <header className="topbar">
+          <button className="mobile-menu-button icon-button" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={20} /></button>
+          <div className="breadcrumb"><span>Workspace</span><b>/</b><strong>{titleFor[activeModule]}</strong></div>
+          <div className="topbar-right">
+            <span className="today-chip"><CalendarDays size={14} /> {today}</span>
+            {saving && <span className="live-saving-indicator">Saving…</span>}
+            <button className="topbar-notice icon-button" onClick={() => navigate(canAccess(activeRole, 'announcements') ? 'announcements' : 'dashboard')} aria-label="Open announcements"><Bell size={17} /><i /></button>
+            <label className="role-preview"><span>Role</span><select value={activeRole} onChange={(event) => setActiveRole(event.target.value as Role)} aria-label="Active church role">{context.roles.map((role) => <option value={role} key={role}>{ROLE_LABELS[role]}</option>)}</select><ChevronDown size={13} /></label>
+            <div className="topbar-avatar-wrap"><Avatar name={actorName} size="sm" /><span className="avatar-online" /></div>
+          </div>
+        </header>
+        <div className="live-ribbon"><span className="live-dot" /><strong>LIVE WORKSPACE</strong><span>Records are stored in Supabase and access is enforced by your assigned church role.</span></div>
+        <main className="page-content" key={activeModule}>{moduleContent[activeModule]}</main>
+        <footer className="app-footer"><span>© 2026 IHTCMS</span><span>Live records · role-controlled access</span><button onClick={() => navigate('settings')}>Privacy &amp; settings</button></footer>
+      </div>
+      {toast && <div className="toast-message" role="status"><span><Check size={15} /></span>{toast}</div>}
+    </div>
+  );
+}
+
+function SignInScreen({ email, password, busy, error, onEmail, onPassword, onSubmit }: { email: string; password: string; busy: boolean; error: string; onEmail: (value: string) => void; onPassword: (value: string) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+  return (
+    <main className="auth-screen">
+      <section className="auth-card">
+        <div className="auth-brand"><span className="auth-brand-icon"><Church size={23} /></span><div><strong>IHTCMS</strong><small>CHURCH MANAGEMENT</small></div></div>
+        <span className="auth-eyebrow">SECURE CHURCH WORKSPACE</span>
+        <h1>Welcome back</h1>
+        <p className="auth-intro">Sign in with the account assigned to your church's IHTCMS workspace.</p>
+        <form onSubmit={onSubmit} className="auth-form">
+          <Field label="Email address" required><input type="email" autoComplete="username" value={email} onChange={(event) => onEmail(event.target.value)} required autoFocus /></Field>
+          <Field label="Password" required><input type="password" autoComplete="current-password" value={password} onChange={(event) => onPassword(event.target.value)} required /></Field>
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          <Button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in securely'}</Button>
+        </form>
+        <div className="auth-footnote"><span><span className="live-dot" /> Database-backed records</span><p>Access is invitation-only. Public sign-up is disabled. Ask your church administrator to provision an account if you do not have one.</p></div>
+      </section>
+    </main>
+  );
+}
+
+function AccessLoading({ message }: { message: string }) {
+  return <main className="auth-screen"><section className="auth-card auth-loading"><div className="auth-brand"><span className="auth-brand-icon"><Church size={23} /></span><div><strong>IHTCMS</strong><small>CHURCH MANAGEMENT</small></div></div><span className="auth-spinner" /><p>{message}</p></section></main>;
+}
+
+function AccessMessage({ title, description, action }: { title: string; description: string; action: ReactNode }) {
+  return <main className="auth-screen"><section className="auth-card auth-message"><div className="auth-brand"><span className="auth-brand-icon"><Church size={23} /></span><div><strong>IHTCMS</strong><small>CHURCH MANAGEMENT</small></div></div><span className="auth-eyebrow">SECURE CHURCH WORKSPACE</span><h1>{title}</h1><p className="auth-intro">{description}</p><div className="auth-action-row">{action}</div><div className="auth-footnote"><p>Church data remains private until an administrator grants your account an IHTCMS role.</p></div></section></main>;
+}
+
+function NavigationItem({ item, active, badgeCount, onClick }: { item: (typeof navItems)[number]; active: boolean; badgeCount?: number; onClick: () => void }) {
+  const Icon = item.icon;
+  return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}><span className="nav-item-icon"><Icon size={17} strokeWidth={1.8} /></span><span>{item.label}</span>{badgeCount ? <span className="nav-notice-count">{badgeCount}</span> : null}</button>;
+}

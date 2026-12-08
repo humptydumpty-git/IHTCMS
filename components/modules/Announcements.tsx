@@ -21,7 +21,7 @@ export function Announcements({ state, canEdit, actorName, onSave, onStatusChang
     event.preventDefault();
     const status = draft.status;
     const announcement: Announcement = {
-      id: editing?.id ?? `announcement-${crypto.randomUUID()}`,
+      id: editing?.id ?? crypto.randomUUID(),
       title: draft.title.trim(), body: draft.body.trim(), audience: draft.audience,
       status, publishedAt: status === 'Published' ? (editing?.publishedAt ?? new Date().toISOString()) : undefined,
       expiresAt: draft.expiresAt || undefined, createdBy: editing?.createdBy ?? actorName,

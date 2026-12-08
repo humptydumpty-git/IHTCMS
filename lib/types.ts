@@ -9,7 +9,8 @@ export const ROLE_LABELS = {
 } as const;
 
 export type Role = keyof typeof ROLE_LABELS;
-export type MemberStatus = 'Active' | 'Inactive' | 'Transferred' | 'Deceased';
+export const MEMBER_STATUSES = ['Active', 'Inactive', 'Transferred', 'Deceased', 'Left', 'Dead', 'No more with us', 'Travelled'] as const;
+export type MemberStatus = (typeof MEMBER_STATUSES)[number];
 export type Gender = 'Female' | 'Male' | 'Prefer not to say';
 export type AttendanceMode = 'individual' | 'headcount';
 export type ProgrammeStatus = 'Planned' | 'Completed' | 'Cancelled';
@@ -148,6 +149,11 @@ export interface ServiceUserAssignment {
   userId: string;
   isActive: boolean;
   createdAt: string;
+}
+
+export interface AvailableUsher {
+  userId: string;
+  fullName: string;
 }
 
 export interface AttendanceSession {
@@ -323,8 +329,24 @@ export interface AuditLog {
 }
 
 /** Local demo state; production persistence is represented by the SQL model above. */
+export interface FinanceMonthSummary {
+  monthStart: string;
+  incomeTotal: number;
+  expenseTotal: number;
+}
+
 export interface ChurchState {
   profile: ChurchProfile;
+  /** Aggregate-only finance data returned to pastoral leadership by the secure summary function. */
+  financeSummary?: FinanceMonthSummary[];
+  /** A church-wide aggregate, safe for the overview without exposing member rows. */
+  activeMemberCount?: number;
+  ministries?: Ministry[];
+  services?: Service[];
+  serviceUserAssignments?: ServiceUserAssignment[];
+  availableUshers?: AvailableUsher[];
+  /** Session IDs an usher is assigned to; omitted for administrators who can manage all sessions. */
+  editableAttendanceSessionIds?: string[];
   households: Household[];
   members: Member[];
   attendanceSessions: AttendanceSession[];

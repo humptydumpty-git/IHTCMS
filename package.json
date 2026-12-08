@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^1.88.0",
     "next": "16.5.1",
     "react": "19.3.1",
@@ -20,7 +21,7 @@
     "@types/react-dom": "^19.0.4",
     "typescript": "^5.9.3"
   },
-  "description": "A calm, responsive church operations workspace built from the attached **Church Management System Analysis & Design Brief**. The prototype focuses on the five MVP areas—members, attendance, programme, basic finance and sermons—with recommended visitor follow-up, announcements, reports, role previews and audit history.",
+  "description": "A responsive, Supabase-backed church operations workspace with tenant-scoped PostgreSQL row-level security, service-based attendance and a local fictional demo.",
   "main": "index.js",
   "directories": {
     "doc": "docs",

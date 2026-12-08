@@ -14,19 +14,20 @@ interface ProgrammeDraft {
   venue: string;
   description: string;
   ministry: string;
+  ministryId?: string;
   responsiblePerson: string;
   status: ProgrammeStatus;
 }
-const blankProgramme = (): ProgrammeDraft => ({ title: '', startDate: dateOnly(), endDate: '', startTime: '09:00', venue: '', description: '', ministry: '', responsiblePerson: '', status: 'Planned' });
+const blankProgramme = (ministry?: { id: string; name: string }): ProgrammeDraft => ({ title: '', startDate: dateOnly(), endDate: '', startTime: '09:00', venue: '', description: '', ministry: ministry?.name ?? '', ministryId: ministry?.id, responsiblePerson: '', status: 'Planned' });
 
-export function Programme({ state, canEdit, onSave, onStatusChange }: { state: ChurchState; canEdit: boolean; onSave: (item: ProgrammeItem) => void; onStatusChange: (id: string, status: ProgrammeStatus) => void }) {
+export function Programme({ state, canEdit, onSave, onStatusChange, mode = 'demo', defaultMinistryId, allowChurchWide = true }: { state: ChurchState; canEdit: boolean; onSave: (item: ProgrammeItem) => void; onStatusChange: (id: string, status: ProgrammeStatus) => void; mode?: 'demo' | 'production'; defaultMinistryId?: string; allowChurchWide?: boolean }) {
   const [view, setView] = useState<'calendar' | 'list'>('calendar');
   const [monthDate, setMonthDate] = useState(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), 1); });
   const [selectedDate, setSelectedDate] = useState(dateOnly());
   const [statusFilter, setStatusFilter] = useState('All');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ProgrammeItem | null>(null);
-  const [draft, setDraft] = useState<ProgrammeDraft>(blankProgramme());
+  const [draft, setDraft] = useState<ProgrammeDraft>(() => blankProgramme(state.ministries?.find((ministry) => ministry.id === defaultMinistryId)));
 
   const year = monthDate.getFullYear();
   const month = monthDate.getMonth();
@@ -44,16 +45,18 @@ export function Programme({ state, canEdit, onSave, onStatusChange }: { state: C
   const nextItems = visibleItems.filter((item) => item.startDate >= dateOnly()).slice(0, 8);
   const monthLabel = new Intl.DateTimeFormat('en-GH', { month: 'long', year: 'numeric' }).format(monthStart);
 
-  const startCreate = (date = dateOnly()) => { setEditing(null); setDraft({ ...blankProgramme(), startDate: date }); setModalOpen(true); };
+  const defaultMinistry = state.ministries?.find((ministry) => ministry.id === defaultMinistryId && ministry.isActive);
+  const startCreate = (date = dateOnly()) => { setEditing(null); setDraft({ ...blankProgramme(defaultMinistry), startDate: date }); setModalOpen(true); };
   const startEdit = (item: ProgrammeItem) => { setEditing(item); setDraft({ ...item, endDate: item.endDate ?? '', startTime: item.startTime ?? '', venue: item.venue ?? '', ministry: item.ministry ?? '', responsiblePerson: item.responsiblePerson ?? '' }); setModalOpen(true); };
   const updateDraft = <K extends keyof ProgrammeDraft>(key: K, value: ProgrammeDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const item: ProgrammeItem = { ...draft, id: editing?.id ?? `programme-${crypto.randomUUID()}` };
+    const item: ProgrammeItem = { ...draft, id: editing?.id ?? crypto.randomUUID() };
     if (!item.endDate) delete item.endDate;
     if (!item.startTime) delete item.startTime;
     if (!item.venue) delete item.venue;
     if (!item.ministry) delete item.ministry;
+    if (!item.ministryId) delete item.ministryId;
     if (!item.responsiblePerson) delete item.responsiblePerson;
     onSave(item);
     setModalOpen(false);
@@ -108,7 +111,7 @@ export function Programme({ state, canEdit, onSave, onStatusChange }: { state: C
           <Field label="End date"><input type="date" value={draft.endDate ?? ''} onChange={(event) => updateDraft('endDate', event.target.value)} /></Field>
           <Field label="Start time"><input type="time" value={draft.startTime ?? ''} onChange={(event) => updateDraft('startTime', event.target.value)} /></Field>
           <Field label="Venue"><input value={draft.venue ?? ''} onChange={(event) => updateDraft('venue', event.target.value)} placeholder="Venue or online" /></Field>
-          <Field label="Responsible ministry"><input value={draft.ministry ?? ''} onChange={(event) => updateDraft('ministry', event.target.value)} placeholder="e.g. Youth Ministry" /></Field>
+          {mode === 'production' && state.ministries?.length ? <Field label="Responsible ministry"><select value={draft.ministryId ?? ''} onChange={(event) => { const ministry = state.ministries?.find((item) => item.id === event.target.value); updateDraft('ministryId', ministry?.id); updateDraft('ministry', ministry?.name ?? ''); }} disabled={!allowChurchWide && state.ministries.filter((ministry) => ministry.isActive).length === 1}>{allowChurchWide && <option value="">Church-wide</option>}{state.ministries.filter((ministry) => ministry.isActive).map((ministry) => <option value={ministry.id} key={ministry.id}>{ministry.name}</option>)}</select></Field> : <Field label="Responsible ministry"><input value={draft.ministry ?? ''} onChange={(event) => { updateDraft('ministry', event.target.value); updateDraft('ministryId', undefined); }} placeholder="e.g. Youth Ministry" /></Field>}
           <Field label="Responsible person"><input value={draft.responsiblePerson ?? ''} onChange={(event) => updateDraft('responsiblePerson', event.target.value)} placeholder="Name" /></Field>
           <Field label="Status"><select value={draft.status} onChange={(event) => updateDraft('status', event.target.value as ProgrammeStatus)}><option>Planned</option><option>Completed</option><option>Cancelled</option></select></Field>
           <Field label="Description" className="span-2"><textarea rows={4} value={draft.description} onChange={(event) => updateDraft('description', event.target.value)} placeholder="A short note to help everyone prepare…" /></Field>

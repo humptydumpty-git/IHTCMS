@@ -10,7 +10,7 @@ interface VisitorDraft { fullName: string; visitDate: string; phone: string; ema
 const blankVisitor = (): VisitorDraft => ({ fullName: '', visitDate: dateOnly(), phone: '', email: '', invitedBy: '', notes: '' });
 const statuses: VisitorStatus[] = ['New', 'Contacted', 'Connected', 'Converted'];
 
-export function Visitors({ state, canEdit, onAdd, onStatusChange, onConvert }: { state: ChurchState; canEdit: boolean; onAdd: (visitor: Visitor) => void; onStatusChange: (id: string, status: VisitorStatus) => void; onConvert: (visitor: Visitor) => void }) {
+export function Visitors({ state, canEdit, canConvert = canEdit, onAdd, onStatusChange, onConvert }: { state: ChurchState; canEdit: boolean; canConvert?: boolean; onAdd: (visitor: Visitor) => void; onStatusChange: (id: string, status: VisitorStatus) => void; onConvert: (visitor: Visitor) => void }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All');
   const [modalOpen, setModalOpen] = useState(false);
@@ -24,7 +24,7 @@ export function Visitors({ state, canEdit, onAdd, onStatusChange, onConvert }: {
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onAdd({ ...draft, id: `visitor-${crypto.randomUUID()}`, followUpStatus: 'New' });
+    onAdd({ ...draft, id: crypto.randomUUID(), followUpStatus: 'New' });
     setModalOpen(false);
     setDraft(blankVisitor());
   };
@@ -39,7 +39,7 @@ export function Visitors({ state, canEdit, onAdd, onStatusChange, onConvert }: {
         {filtered.length ? <div className="visitor-list">{filtered.map((visitor, index) => <article className="visitor-row" key={visitor.id}>
           <Avatar name={visitor.fullName} tone={['amber', 'green', 'blue', 'violet'][index % 4]} />
           <div className="visitor-main"><div className="visitor-name-line"><strong>{visitor.fullName}</strong><span>First visit · {formatDate(visitor.visitDate, { day: 'numeric', month: 'short', year: 'numeric' })}</span></div><div className="visitor-contact">{visitor.phone && <span><Phone size={12} /> {visitor.phone}</span>}{visitor.email && <span><Mail size={12} /> {visitor.email}</span>}{visitor.invitedBy && <span>Invited by {visitor.invitedBy}</span>}</div>{visitor.notes && <p>{visitor.notes}</p>}</div>
-          <div className="visitor-actions"><StatusBadge>{visitor.followUpStatus}</StatusBadge>{canEdit && <label className="compact-filter status-select"><select value={visitor.followUpStatus} onChange={(event) => onStatusChange(visitor.id, event.target.value as VisitorStatus)} aria-label={`Update ${visitor.fullName} follow-up status`}>{statuses.map((status) => <option key={status}>{status}</option>)}</select><ChevronDown size={12} /></label>}{canEdit && visitor.followUpStatus !== 'Converted' && <Button variant="soft" size="sm" onClick={() => onConvert(visitor)}><UserRoundPlus size={14} /> Welcome as member</Button>}</div>
+          <div className="visitor-actions"><StatusBadge>{visitor.followUpStatus}</StatusBadge>{canEdit && <label className="compact-filter status-select"><select value={visitor.followUpStatus} onChange={(event) => onStatusChange(visitor.id, event.target.value as VisitorStatus)} aria-label={`Update ${visitor.fullName} follow-up status`}>{statuses.map((status) => <option key={status}>{status}</option>)}</select><ChevronDown size={12} /></label>}{canConvert && visitor.followUpStatus !== 'Converted' && <Button variant="soft" size="sm" onClick={() => onConvert(visitor)}><UserRoundPlus size={14} /> Welcome as member</Button>}</div>
         </article>)}</div> : <EmptyState title="No guest records found" description="Try a different search or add a guest after your next service." icon={UsersRound} />}
         <div className="table-footer"><span>{filtered.length} guest records</span><span>Follow-up is optional; respect each guest’s communication preferences.</span></div>
       </Panel>
