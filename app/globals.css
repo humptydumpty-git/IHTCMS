@@ -1430,3 +1430,54 @@ html[data-theme="dark"] .legal-brand-mark { color: #e5cf9a; }
   .legal-navigation-links { gap: 8px 13px; }
   .legal-document-footer { flex-direction: column; }
 }
+
+.governance-document-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 14px; }
+.governance-document-card { display: flex; min-width: 0; min-height: 285px; flex-direction: column; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.governance-document-topline { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.governance-document-icon { display: grid; flex: 0 0 39px; place-items: center; width: 39px; height: 39px; color: var(--green); border: 1px solid #dcefe2; border-radius: 12px; background: var(--green-light); }
+.governance-document-label { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: 1px; text-align: right; }
+.governance-document-copy { flex: 1; padding: 20px 0 16px; }
+.governance-document-copy h2 { margin: 0 0 8px; color: var(--ink); font-family: 'Manrope', sans-serif; font-size: 18px; font-weight: 750; line-height: 1.35; }
+.governance-document-copy p { margin: 0; color: var(--muted-dark); font-size: 14px; line-height: 1.65; }
+.governance-document-footer { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.governance-document-footer > span { color: var(--muted); font-size: 12px; }
+.governance-document-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.governance-document-actions .button,
+.governance-download-all { text-decoration: none; }
+.governance-related-links { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-soft); }
+.governance-related-links > div { display: flex; min-width: 0; align-items: center; gap: 12px; }
+.governance-related-icon { display: grid; flex: 0 0 36px; place-items: center; width: 36px; height: 36px; color: var(--green); border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+.governance-related-links h2 { margin: 0 0 2px; color: var(--ink); font-family: 'Manrope', sans-serif; font-size: 15px; font-weight: 750; }
+.governance-related-links p { margin: 0; color: var(--muted-dark); font-size: 13px; line-height: 1.5; }
+.governance-related-links nav { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 8px; }
+.governance-related-links nav a { display: inline-flex; min-height: 34px; align-items: center; gap: 6px; padding: 0 10px; color: var(--green); border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; font-weight: 650; text-decoration: none; }
+.governance-related-links nav a:hover { border-color: #cbded1; background: var(--green-light); }
+.governance-storage-note { display: flex; align-items: flex-start; gap: 8px; margin: -5px 0 0; color: var(--muted-dark); font-size: 13px; line-height: 1.55; }
+.governance-storage-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--amber); }
+.app-shell[data-theme="dark"] .governance-document-card { border-color: var(--line); background: var(--surface); }
+.app-shell[data-theme="dark"] .governance-document-icon { color: #b9d5c1; border-color: var(--line); background: #20384b; }
+.app-shell[data-theme="dark"] .governance-document-copy h2 { color: #e5edf8; }
+.app-shell[data-theme="dark"] .governance-document-copy p,
+.app-shell[data-theme="dark"] .governance-storage-note,
+.app-shell[data-theme="dark"] .governance-related-links p { color: #a8b7cb; }
+.app-shell[data-theme="dark"] .governance-related-links { border-color: var(--line); background: var(--surface); }
+.app-shell[data-theme="dark"] .governance-related-links h2 { color: #e5edf8; }
+.app-shell[data-theme="dark"] .governance-related-icon { color: #b9d5c1; background: #20384b; }
+.app-shell[data-theme="dark"] .governance-related-links nav a { color: #b9d5c1; border-color: var(--line); background: #20384b; }
+.app-shell[data-theme="dark"] .governance-related-links nav a:hover { background: #294a5b; }
+.app-shell[data-theme="dark"] .governance-document-label,
+.app-shell[data-theme="dark"] .governance-document-footer > span { color: #9fb1c7; }
+
+@media (max-width: 1100px) {
+  .governance-document-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .governance-document-grid { grid-template-columns: 1fr; }
+  .governance-document-card { min-height: 0; }
+  .governance-document-footer { align-items: stretch; flex-direction: column; }
+  .governance-document-actions { width: 100%; }
+  .governance-document-actions .button { flex: 1; min-height: 44px; }
+  .governance-related-links { align-items: stretch; flex-direction: column; }
+  .governance-related-links nav { display: grid; grid-template-columns: 1fr 1fr; }
+  .governance-related-links nav a { justify-content: center; }
+}

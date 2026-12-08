@@ -31,6 +31,7 @@ export type ModuleKey =
   | 'announcements'
   | 'inventory'
   | 'reports'
+  | 'governance'
   | 'settings'
   | 'users';
 

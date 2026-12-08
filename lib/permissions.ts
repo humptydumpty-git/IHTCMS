@@ -1,13 +1,13 @@
 import type { ModuleKey, Role } from './types';
 
 const readableModules: Record<Role, ModuleKey[]> = {
-  super_admin: ['dashboard', 'members', 'attendance', 'programme', 'finance', 'sermons', 'visitors', 'announcements', 'inventory', 'reports', 'settings', 'users'],
-  pastor: ['dashboard', 'members', 'attendance', 'programme', 'sermons', 'visitors', 'announcements', 'inventory', 'reports'],
-  admin: ['dashboard', 'members', 'attendance', 'programme', 'visitors', 'announcements', 'inventory', 'reports', 'users'],
-  treasurer: ['dashboard', 'finance', 'inventory', 'reports'],
-  usher: ['dashboard', 'attendance'],
-  ministry_leader: ['dashboard', 'programme', 'announcements'],
-  viewer: ['dashboard', 'programme', 'sermons', 'announcements', 'reports'],
+  super_admin: ['dashboard', 'members', 'attendance', 'programme', 'finance', 'sermons', 'visitors', 'announcements', 'inventory', 'reports', 'governance', 'settings', 'users'],
+  pastor: ['dashboard', 'members', 'attendance', 'programme', 'sermons', 'visitors', 'announcements', 'inventory', 'reports', 'governance'],
+  admin: ['dashboard', 'members', 'attendance', 'programme', 'visitors', 'announcements', 'inventory', 'reports', 'governance', 'users'],
+  treasurer: ['dashboard', 'finance', 'inventory', 'reports', 'governance'],
+  usher: ['dashboard', 'attendance', 'governance'],
+  ministry_leader: ['dashboard', 'programme', 'announcements', 'governance'],
+  viewer: ['dashboard', 'programme', 'sermons', 'announcements', 'reports', 'governance'],
 };
 
 const writableRoles: Record<ModuleKey, Role[]> = {
@@ -21,6 +21,7 @@ const writableRoles: Record<ModuleKey, Role[]> = {
   announcements: ['super_admin', 'admin', 'pastor'],
   inventory: ['super_admin', 'admin', 'treasurer'],
   reports: [],
+  governance: [],
   settings: ['super_admin'],
   users: ['super_admin', 'admin'],
 };

@@ -7,6 +7,7 @@ import { Announcements } from '@/components/modules/Announcements';
 import { Attendance } from '@/components/modules/Attendance';
 import { Dashboard } from '@/components/modules/Dashboard';
 import { Finance } from '@/components/modules/Finance';
+import { Governance } from '@/components/modules/Governance';
 import { Inventory } from '@/components/modules/Inventory';
 import { Members } from '@/components/modules/Members';
 import { Programme } from '@/components/modules/Programme';
@@ -35,11 +36,12 @@ const navItems: Array<{ key: ModuleKey; label: string; icon: typeof LayoutDashbo
   { key: 'announcements', label: 'Announcements', icon: Megaphone, group: 'community' },
   { key: 'inventory', label: 'Inventory', icon: Box, group: 'community' },
   { key: 'reports', label: 'Reports', icon: BarChart3, group: 'workspace' },
+  { key: 'governance', label: 'Governance', icon: BookOpen, group: 'workspace' },
   { key: 'users', label: 'Church users', icon: Shield, group: 'workspace' },
   { key: 'settings', label: 'Settings', icon: Settings2, group: 'workspace' },
 ];
 const titleFor: Record<ModuleKey, string> = {
-  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', inventory: 'Physical inventory', reports: 'Reports', settings: 'Settings', users: 'Church users',
+  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', inventory: 'Physical inventory', reports: 'Reports', governance: 'Governance', settings: 'Settings', users: 'Church users',
 };
 
 type LoginBriefing = { announcements: Announcement[]; programmeItems: ProgrammeItem[] };
@@ -643,6 +645,7 @@ export function ProductionChurchApp() {
     announcements: <Announcements state={state} canEdit={canWrite(activeRole, 'announcements')} actorName={actorName} onSave={saveAnnouncement} onStatusChange={changeAnnouncementStatus} />,
     inventory: <Inventory state={state} canEdit={canWrite(activeRole, 'inventory')} onSave={saveInventoryItem} />,
     reports: <Reports state={state} role={activeRole} />,
+    governance: <Governance />,
     settings: <Settings state={state} role={activeRole} mode="production" onSaveProfile={saveProfile} onReset={() => undefined} />,
     users: <div className="module-page"><PageHeading eyebrow="TEAM & SECURITY" title="Church user access" description="Add IHTCMS users and manage access for this church. Super Admin access remains protected by database-enforced role checks." /><UserManagement client={client} churchId={context.churchId} currentUserId={context.userId} role={activeRole} onRefresh={refreshWorkspace} /></div>,
   };
