@@ -18,7 +18,7 @@ This plan follows the attached *Church Management System Analysis & Design Brief
 
 The user selected an existing Supabase project shared with ShopFloorPOS. IHTCMS is isolated in its own schema and the existing public/GraphQL API schemas and Auth settings were preserved. The three IHTCMS migrations have been applied, and the Vercel production environment uses only a public publishable key. The Vercel project remains SSO-protected.
 
-The initial church and confirmed Super Admin have been provisioned in the selected live Supabase project using the guarded procedure in `docs/deployment.md`; tenant and account identifiers are intentionally omitted from source control. No member, visitor, attendance or financial records have been imported. Public self-sign-up, invitation/role management UI, password recovery, sermon storage, email/SMS delivery and ministry management screens are not included. Effective PostgREST exposure and live role behavior still need verification before importing real data.
+The initial church and confirmed Super Admin have been provisioned in the selected live Supabase project using the guarded procedure in `docs/deployment.md`; tenant and account identifiers are intentionally omitted from source control. No member, visitor, attendance or financial records have been imported. A read-only live PostgreSQL RLS simulation for the Super Admin succeeded, but effective PostgREST exposure, actual sign-in and role-by-role browser checks still need verification. Public self-sign-up, invitation/role management UI, password recovery, sermon storage, email/SMS delivery and ministry management screens are not included.
 
 ## 2. Recommended architecture
 

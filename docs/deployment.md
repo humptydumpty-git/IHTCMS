@@ -139,7 +139,7 @@ Applied migrations are tracked in Supabase history and their local filenames use
 - `supabase/migrations/20261208022216_add_requested_member_statuses.sql`
 - `supabase/migrations/20261208022641_add_attendance_service_setup.sql`
 
-The schema was exercised in a local PGlite validation database, including RLS-protected writes, audit triggers, requested status values, default finance/service seeding and preservation of existing public tables. `npm run typecheck`, `npm run build` and `git diff --check` are the application checks. Live role-by-role browser testing remains pending until the first church and Auth account are provisioned.
+The schema was exercised in a local PGlite validation database, including RLS-protected writes, audit triggers, requested status values, default finance/service seeding and preservation of existing public tables. A read-only live PostgreSQL test using the confirmed Super Admin's authenticated role and JWT claims saw one church, one active role, four services and eight finance categories; it saw no member rows and rolled back without writes. Supabase REST health still reports only `public,graphql_public` even though the `authenticator` role setting includes `ihtcms`. Effective PostgREST access, actual browser sign-in and role-by-role browser tests remain pending; do not import real records until these checks pass. `npm run typecheck`, `npm run build` and `git diff --check` are the application checks.
 
 ## Backups, privacy and rollout
 
