@@ -1,0 +1,338 @@
+export const ROLE_LABELS = {
+  super_admin: 'Super Admin',
+  pastor: 'Pastor / Leadership',
+  admin: 'Church Admin / Secretary',
+  treasurer: 'Treasurer',
+  usher: 'Usher / Attendance',
+  ministry_leader: 'Ministry Leader',
+  viewer: 'Viewer',
+} as const;
+
+export type Role = keyof typeof ROLE_LABELS;
+export type MemberStatus = 'Active' | 'Inactive' | 'Transferred' | 'Deceased';
+export type Gender = 'Female' | 'Male' | 'Prefer not to say';
+export type AttendanceMode = 'individual' | 'headcount';
+export type ProgrammeStatus = 'Planned' | 'Completed' | 'Cancelled';
+export type TransactionType = 'Income' | 'Expense';
+export type VisitorStatus = 'New' | 'Contacted' | 'Connected' | 'Converted';
+export type AnnouncementStatus = 'Draft' | 'Published' | 'Archived';
+export type RegistrationStatus = 'Registered' | 'Waitlisted' | 'Cancelled' | 'Attended';
+export type ModuleKey =
+  | 'dashboard'
+  | 'members'
+  | 'attendance'
+  | 'programme'
+  | 'finance'
+  | 'sermons'
+  | 'visitors'
+  | 'announcements'
+  | 'reports'
+  | 'settings';
+
+export interface Church {
+  id: string;
+  name: string;
+  location?: string;
+  currency: string;
+  timezone: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Lightweight editable profile used by the local prototype shell. */
+export interface ChurchProfile {
+  name: string;
+  location: string;
+  currency: 'GHS' | 'USD' | 'GBP' | 'NGN';
+  timezone: string;
+}
+
+export interface UserProfile {
+  id: string;
+  fullName: string;
+  email?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserChurchRole {
+  id: string;
+  churchId: string;
+  userId: string;
+  role: Role;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface Household {
+  id: string;
+  churchId?: string;
+  name: string;
+  address?: string;
+  primaryContactMemberId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface Member {
+  id: string;
+  churchId?: string;
+  fullName: string;
+  gender: Gender;
+  dateOfBirth?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  memberSince: string;
+  status: MemberStatus;
+  householdId?: string;
+  /** Demo convenience only. Production pastoral notes live in PastoralNote rows with narrower RLS. */
+  notes?: string;
+  createdBy?: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+  archivedAt?: string;
+}
+
+export interface PastoralNote {
+  id: string;
+  churchId: string;
+  memberId: string;
+  note: string;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Ministry {
+  id: string;
+  churchId: string;
+  name: string;
+  description?: string;
+  leaderUserId?: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MinistryMembership {
+  id: string;
+  churchId: string;
+  ministryId: string;
+  memberId: string;
+  joinedAt: string;
+  endedAt?: string;
+  roleLabel?: string;
+  createdAt: string;
+}
+
+/** Reusable service template (SQL table: services). */
+export interface Service {
+  id: string;
+  churchId: string;
+  title: string;
+  serviceType: string;
+  startTime?: string;
+  venue?: string;
+  isActive: boolean;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServiceUserAssignment {
+  id: string;
+  churchId: string;
+  serviceId: string;
+  userId: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface AttendanceSession {
+  id: string;
+  churchId?: string;
+  serviceId?: string;
+  date: string;
+  title: string;
+  serviceType: string;
+  startTime: string;
+  venue: string;
+  mode: AttendanceMode;
+  totalAdults: number;
+  totalChildren: number;
+  visitorsCount: number;
+  /** Demo representation. Production individual check-ins are AttendanceRecord rows. */
+  memberIds: string[];
+  capturedBy: string;
+  createdAt: string;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  churchId: string;
+  sessionId: string;
+  memberId: string;
+  checkedInAt: string;
+  checkedInBy?: string;
+}
+
+export interface ProgrammeItem {
+  id: string;
+  churchId?: string;
+  title: string;
+  startDate: string;
+  endDate?: string;
+  startTime?: string;
+  venue?: string;
+  description: string;
+  ministry?: string;
+  ministryId?: string;
+  responsiblePerson?: string;
+  responsibleMemberId?: string;
+  responsibleUserId?: string;
+  status: ProgrammeStatus;
+  createdBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface FinancialCategory {
+  id: string;
+  churchId?: string;
+  name: string;
+  type: TransactionType;
+  color: string;
+  isActive?: boolean;
+  createdAt?: string;
+}
+
+export interface FinancialTransaction {
+  id: string;
+  churchId?: string;
+  date: string;
+  type: TransactionType;
+  categoryId: string;
+  amount: number;
+  description: string;
+  memberId?: string;
+  serviceId?: string;
+  recordedBy: string;
+  createdAt: string;
+  voidedAt?: string;
+  voidedBy?: string;
+}
+
+export interface Sermon {
+  id: string;
+  churchId?: string;
+  date: string;
+  startTime: string;
+  serviceId?: string;
+  preacher: string;
+  preacherMemberId?: string;
+  title: string;
+  scriptureReferences: string[];
+  summary: string;
+  tags: string[];
+  mediaUrl?: string;
+  createdBy?: string;
+  updatedBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SermonMedia {
+  id: string;
+  churchId: string;
+  sermonId: string;
+  mediaType: 'audio' | 'video' | 'document' | 'external_link';
+  storagePath?: string;
+  externalUrl?: string;
+  label?: string;
+  createdBy?: string;
+  createdAt: string;
+}
+
+export interface Visitor {
+  id: string;
+  churchId?: string;
+  fullName: string;
+  visitDate: string;
+  phone?: string;
+  email?: string;
+  invitedBy?: string;
+  followUpStatus: VisitorStatus;
+  preferredContactMethod?: string;
+  contactConsent?: boolean;
+  notes?: string;
+  convertedMemberId?: string;
+  createdBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface Announcement {
+  id: string;
+  churchId?: string;
+  title: string;
+  body: string;
+  audience: string;
+  status: AnnouncementStatus;
+  publishedAt?: string;
+  expiresAt?: string;
+  createdBy: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface EventRegistration {
+  id: string;
+  churchId: string;
+  programmeItemId: string;
+  memberId: string;
+  status: RegistrationStatus;
+  registeredAt: string;
+  notes?: string;
+}
+
+export interface VolunteerAssignment {
+  id: string;
+  churchId: string;
+  memberId: string;
+  programmeItemId?: string;
+  serviceId?: string;
+  servingRole: string;
+  status: 'scheduled' | 'confirmed' | 'declined' | 'completed';
+  createdAt: string;
+}
+
+export interface AuditLog {
+  id: string;
+  churchId?: string;
+  actorUserId?: string;
+  actorName: string;
+  actorRole: Role;
+  action: string;
+  entity: string;
+  entityId: string;
+  summary: string;
+  metadata?: Record<string, unknown>;
+  occurredAt: string;
+}
+
+/** Local demo state; production persistence is represented by the SQL model above. */
+export interface ChurchState {
+  profile: ChurchProfile;
+  households: Household[];
+  members: Member[];
+  attendanceSessions: AttendanceSession[];
+  programmeItems: ProgrammeItem[];
+  categories: FinancialCategory[];
+  transactions: FinancialTransaction[];
+  sermons: Sermon[];
+  visitors: Visitor[];
+  announcements: Announcement[];
+  auditLogs: AuditLog[];
+}
