@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Activity, Bell, BookOpen, CalendarDays, Check, Church, ClipboardCheck, HandCoins, LayoutDashboard, LogOut, Menu, Megaphone, Settings2, UserRoundPlus, UsersRound, X, BarChart3, ChevronDown } from 'lucide-react';
+import { Activity, BookOpen, CalendarDays, Check, Church, ClipboardCheck, HandCoins, KeyRound, LayoutDashboard, LogOut, Menu, Megaphone, Settings2, Shield, UserRoundPlus, UsersRound, X, BarChart3, ChevronDown } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import { Announcements } from '@/components/modules/Announcements';
 import { Attendance } from '@/components/modules/Attendance';
@@ -13,7 +13,11 @@ import { Reports } from '@/components/modules/Reports';
 import { Sermons } from '@/components/modules/Sermons';
 import { Settings } from '@/components/modules/Settings';
 import { Visitors } from '@/components/modules/Visitors';
-import { Avatar, Button, Field } from '@/components/ui';
+import { UserManagement } from '@/components/modules/UserManagement';
+import { InstallAppButton } from '@/components/InstallAppButton';
+import { PushNotificationButton } from '@/components/PushNotificationButton';
+import { Avatar, Button, Field, Modal, PageHeading } from '@/components/ui';
+import { ThemeToggleButton, useColorTheme, type ColorTheme } from '@/components/ThemeToggle';
 import { canAccess, canWrite, visibleModules } from '@/lib/permissions';
 import { getSupabaseClient } from '@/lib/supabase';
 import { loadProductionContext, loadProductionState, NoIhtcmsMembershipError, toAnnouncementRow, toAnnouncementStatus, toAttendanceRow, toFinancialRow, toMemberRow, toProgrammeRow, toProgrammeStatus, toSermonRow, toVisitorRow, toVisitorStatus, type ProductionContext } from '@/lib/production-data';
@@ -29,16 +33,57 @@ const navItems: Array<{ key: ModuleKey; label: string; icon: typeof LayoutDashbo
   { key: 'visitors', label: 'Visitors', icon: UserRoundPlus, group: 'community' },
   { key: 'announcements', label: 'Announcements', icon: Megaphone, group: 'community' },
   { key: 'reports', label: 'Reports', icon: BarChart3, group: 'workspace' },
+  { key: 'users', label: 'Church users', icon: Shield, group: 'workspace' },
   { key: 'settings', label: 'Settings', icon: Settings2, group: 'workspace' },
 ];
 const titleFor: Record<ModuleKey, string> = {
-  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', reports: 'Reports', settings: 'Settings',
+  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', reports: 'Reports', settings: 'Settings', users: 'Church users',
 };
+
+type LoginBriefing = { announcements: Announcement[]; programmeItems: ProgrammeItem[] };
+
+function parseLoginBriefing(value: unknown): LoginBriefing | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as { announcements?: unknown; programmeItems?: unknown };
+  const announcements = Array.isArray(raw.announcements) ? raw.announcements.flatMap((item): Announcement[] => {
+    if (!item || typeof item !== 'object') return [];
+    const row = item as Record<string, unknown>;
+    if (typeof row.id !== 'string' || typeof row.title !== 'string' || typeof row.body !== 'string') return [];
+    return [{
+      id: row.id, title: row.title, body: row.body, audience: typeof row.audience === 'string' ? row.audience : 'Everyone',
+      notificationRoles: Array.isArray(row.notificationRoles) ? row.notificationRoles as Role[] : undefined,
+      status: 'Published', publishedAt: typeof row.publishedAt === 'string' ? row.publishedAt : undefined,
+      expiresAt: typeof row.expiresAt === 'string' ? row.expiresAt : undefined,
+      createdBy: typeof row.createdBy === 'string' ? row.createdBy : 'IHTCMS',
+    }];
+  }) : [];
+  const programmeItems = Array.isArray(raw.programmeItems) ? raw.programmeItems.flatMap((item): ProgrammeItem[] => {
+    if (!item || typeof item !== 'object') return [];
+    const row = item as Record<string, unknown>;
+    if (typeof row.id !== 'string' || typeof row.title !== 'string' || typeof row.startDate !== 'string') return [];
+    const status = String(row.status ?? 'planned').toLowerCase();
+    return [{
+      id: row.id, title: row.title, startDate: row.startDate,
+      endDate: typeof row.endDate === 'string' ? row.endDate : undefined,
+      startTime: typeof row.startTime === 'string' ? row.startTime : undefined,
+      venue: typeof row.venue === 'string' ? row.venue : undefined,
+      description: typeof row.description === 'string' ? row.description : '',
+      ministry: typeof row.ministry === 'string' ? row.ministry : undefined,
+      notificationRoles: Array.isArray(row.notificationRoles) ? row.notificationRoles as Role[] : undefined,
+      status: status === 'completed' ? 'Completed' : status === 'cancelled' ? 'Cancelled' : 'Planned',
+    }];
+  }) : [];
+  return announcements.length || programmeItems.length ? { announcements, programmeItems } : null;
+}
 
 export function ProductionChurchApp() {
   const client = useMemo(() => getSupabaseClient(), []);
   const authVersion = useRef(0);
-  const [screen, setScreen] = useState<'checking' | 'signed-out' | 'loading' | 'ready' | 'no-membership' | 'error'>('checking');
+  const pendingLoginAudit = useRef(false);
+  const passwordUpdateInProgress = useRef(false);
+  const loginBriefingRequest = useRef<{ userId: string; promise: Promise<{ data: unknown; error: unknown }> } | null>(null);
+  const { theme, toggleTheme } = useColorTheme();
+  const [screen, setScreen] = useState<'checking' | 'signed-out' | 'loading' | 'ready' | 'password-change' | 'no-membership' | 'error'>('checking');
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [context, setContext] = useState<ProductionContext | null>(null);
   const [state, setState] = useState<ChurchState | null>(null);
@@ -52,18 +97,47 @@ export function ProductionChurchApp() {
   const [screenError, setScreenError] = useState('');
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [loginBriefing, setLoginBriefing] = useState<LoginBriefing | null>(null);
 
   const bootstrap = useCallback(async (user: User) => {
     const version = ++authVersion.current;
-    setScreen('loading');
     setScreenError('');
+    if (user.app_metadata?.ihtcms_password_change_required === true) {
+      setCurrentUser(user);
+      setContext(null);
+      setState(null);
+      setScreen('password-change');
+      return;
+    }
+    setScreen('loading');
     try {
       const nextContext = await loadProductionContext(client, user);
+      if (pendingLoginAudit.current) {
+        pendingLoginAudit.current = false;
+        const { error: auditError } = await (client as any).rpc('record_security_event', { _church_id: nextContext.churchId, _event: 'login' });
+        if (auditError) pendingLoginAudit.current = true;
+      }
       const nextState = await loadProductionState(client, nextContext);
+      if (!loginBriefingRequest.current || loginBriefingRequest.current.userId !== user.id) {
+        const promise = (client as any).rpc('consume_login_briefing', { _church_id: nextContext.churchId })
+          .then(({ data, error }: { data: unknown; error: unknown }) => ({ data, error }));
+        loginBriefingRequest.current = { userId: user.id, promise };
+      }
+      let nextBriefing: LoginBriefing | null = null;
+      try {
+        const { data, error } = await loginBriefingRequest.current.promise;
+        if (error) throw error;
+        nextBriefing = parseLoginBriefing(data);
+      } catch (briefingError) {
+        console.warn('IHTCMS login briefing could not be loaded.', briefingError);
+        if (loginBriefingRequest.current?.userId === user.id) loginBriefingRequest.current = null;
+      }
       if (version !== authVersion.current) return;
       setCurrentUser(user);
       setContext(nextContext);
       setState(nextState);
+      setLoginBriefing(nextBriefing);
       setActiveRole(nextContext.role);
       setActiveModule('dashboard');
       setScreen('ready');
@@ -86,13 +160,23 @@ export function ProductionChurchApp() {
       if (!active) return;
       if (!session) {
         authVersion.current += 1;
+        pendingLoginAudit.current = false;
         setCurrentUser(null);
         setContext(null);
         setState(null);
+        setLoginBriefing(null);
+        loginBriefingRequest.current = null;
         setScreen('signed-out');
         return;
       }
       setCurrentUser(session.user);
+      if (session.user.app_metadata?.ihtcms_password_change_required === true) {
+        setContext(null);
+        setState(null);
+        setScreen('password-change');
+        return;
+      }
+      if (passwordUpdateInProgress.current) return;
       window.setTimeout(() => { if (active) void bootstrap(session.user); }, 0);
     });
 
@@ -117,6 +201,45 @@ export function ProductionChurchApp() {
   }, [client, bootstrap]);
 
   useEffect(() => {
+    if (screen !== 'ready' || !context) return;
+    let active = true;
+    let checking = false;
+    const verifyChurchAccess = async () => {
+      if (checking) return;
+      checking = true;
+      const { data, error } = await (client as any).from('user_church_roles')
+        .select('role')
+        .eq('church_id', context.churchId)
+        .eq('user_id', context.userId)
+        .eq('is_active', true)
+        .limit(1);
+      if (!active) { checking = false; return; }
+      if (!error && (!data || data.length === 0)) {
+        authVersion.current += 1;
+        pendingLoginAudit.current = false;
+        await client.auth.signOut({ scope: 'local' });
+        setCurrentUser(null);
+        setContext(null);
+        setState(null);
+        setLoginError('IHTCMS access to this church workspace has been removed. Contact a church administrator if you believe this is a mistake.');
+        setScreen('signed-out');
+        return;
+      }
+      checking = false;
+    };
+    const onVisibilityChange = () => { if (document.visibilityState === 'visible') void verifyChurchAccess(); };
+    const interval = window.setInterval(() => void verifyChurchAccess(), 30_000);
+    window.addEventListener('focus', verifyChurchAccess);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', verifyChurchAccess);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [client, context, screen]);
+
+  useEffect(() => {
     if (!canAccess(activeRole, activeModule)) setActiveModule('dashboard');
   }, [activeRole, activeModule]);
 
@@ -129,10 +252,16 @@ export function ProductionChurchApp() {
     event.preventDefault();
     setLoginError('');
     setLoginBusy(true);
+    // Mark before Auth emits SIGNED_IN so bootstrap cannot race past the login audit.
+    pendingLoginAudit.current = true;
     try {
-      const { error } = await client.auth.signInWithPassword({ email: loginEmail.trim(), password: loginPassword });
-      if (error) setLoginError('Unable to sign in. Check your email and password, or ask the system administrator to confirm your account.');
+      const { data, error } = await client.auth.signInWithPassword({ email: loginEmail.trim(), password: loginPassword });
+      if (error || !data.user) {
+        pendingLoginAudit.current = false;
+        setLoginError('Unable to sign in. Check your email and password, or ask the system administrator to confirm your account.');
+      }
     } catch {
+      pendingLoginAudit.current = false;
       setLoginError('The sign-in service could not be reached. Check your connection and try again.');
     } finally {
       setLoginBusy(false);
@@ -140,14 +269,45 @@ export function ProductionChurchApp() {
   };
 
   const signOut = async () => {
-    await client.auth.signOut();
+    await client.auth.signOut({ scope: 'local' });
     authVersion.current += 1;
     setCurrentUser(null);
     setContext(null);
     setState(null);
+    setLoginBriefing(null);
+    loginBriefingRequest.current = null;
+    pendingLoginAudit.current = false;
+    setShowPasswordModal(false);
     setScreen('signed-out');
     setActiveModule('dashboard');
   };
+
+  const changePassword = useCallback(async (password: string) => {
+    if (!currentUser) throw new Error('Your signed-in account could not be found. Sign in again and retry.');
+    const isFirstLogin = currentUser.app_metadata?.ihtcms_password_change_required === true;
+    passwordUpdateInProgress.current = true;
+    try {
+      const auditContext = context ?? await loadProductionContext(client, currentUser);
+      const { error: passwordError } = await (client as any).functions.invoke('ihtcms-user-admin', {
+        body: { action: 'change_own_password', churchId: auditContext.churchId, password },
+      });
+      if (passwordError) throw new Error('The secure password service could not update your password. Check the requirements and retry.');
+
+      const { data: refreshedSession, error: refreshError } = await client.auth.refreshSession();
+      if (refreshError) throw new Error('Your password was updated, but the security session could not be refreshed. Sign out and sign in again with your new password.');
+      if (!refreshedSession.user) throw new Error('Your password changed, but your refreshed account could not be loaded. Sign in again.');
+      const updatedUser = refreshedSession.user;
+      setCurrentUser(updatedUser);
+      const { error: auditError } = await (client as any).rpc('record_security_event', { _church_id: auditContext.churchId, _event: 'password_changed' });
+      if (auditError) console.warn('IHTCMS password-change audit event could not be recorded.');
+      pendingLoginAudit.current = isFirstLogin;
+      setShowPasswordModal(false);
+      await bootstrap(updatedUser);
+      showToast('Your password was updated.');
+    } finally {
+      passwordUpdateInProgress.current = false;
+    }
+  }, [bootstrap, client, context, currentUser, showToast]);
 
   const runMutation = useCallback((message: string, write: () => Promise<void>) => {
     if (!context) return;
@@ -340,6 +500,12 @@ export function ProductionChurchApp() {
     showToast('Church profile updated.');
   };
 
+  const refreshWorkspace = useCallback(async () => {
+    if (!context) return;
+    const refreshed = await loadProductionState(client, context);
+    setState(refreshed);
+  }, [client, context]);
+
   const navigate = (module: ModuleKey) => {
     if (!canAccess(activeRole, module)) return;
     setActiveModule(module);
@@ -350,7 +516,10 @@ export function ProductionChurchApp() {
     return <AccessLoading message={screen === 'checking' ? 'Checking your secure session…' : 'Loading your church workspace…'} />;
   }
   if (screen === 'signed-out') {
-    return <SignInScreen email={loginEmail} password={loginPassword} busy={loginBusy} error={loginError} onEmail={setLoginEmail} onPassword={setLoginPassword} onSubmit={signIn} />;
+    return <SignInScreen email={loginEmail} password={loginPassword} busy={loginBusy} error={loginError} onEmail={setLoginEmail} onPassword={setLoginPassword} onSubmit={signIn} theme={theme} onToggleTheme={toggleTheme} />;
+  }
+  if (screen === 'password-change' && currentUser) {
+    return <PasswordChangeScreen email={currentUser.email ?? ''} onSubmit={changePassword} onSignOut={() => void signOut()} theme={theme} onToggleTheme={toggleTheme} />;
   }
   if (screen === 'no-membership') {
     return <AccessMessage title="IHTCMS access is pending" description={`The account ${currentUser?.email ?? ''} is not assigned to a church workspace yet. A church Super Admin must provision your IHTCMS role.`} action={<Button variant="secondary" onClick={() => void signOut()}><LogOut size={15} /> Sign out</Button>} />;
@@ -376,11 +545,12 @@ export function ProductionChurchApp() {
     announcements: <Announcements state={state} canEdit={canWrite(activeRole, 'announcements')} actorName={actorName} onSave={saveAnnouncement} onStatusChange={changeAnnouncementStatus} />,
     reports: <Reports state={state} role={activeRole} />,
     settings: <Settings state={state} role={activeRole} mode="production" onSaveProfile={saveProfile} onReset={() => undefined} />,
+    users: <div className="module-page"><PageHeading eyebrow="TEAM & SECURITY" title="Church user access" description="Add IHTCMS users and manage access for this church. Super Admin access remains protected by database-enforced role checks." /><UserManagement client={client} churchId={context.churchId} currentUserId={context.userId} role={activeRole} onRefresh={refreshWorkspace} /></div>,
   };
   const today = new Intl.DateTimeFormat('en-GH', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
 
   return (
-    <div className={`app-shell ${sidebarOpen ? 'sidebar-is-open' : ''}`}>
+    <div className={`app-shell ${sidebarOpen ? 'sidebar-is-open' : ''}`} data-theme={theme}>
       <div className="mobile-overlay" onClick={() => setSidebarOpen(false)} />
       <aside className="sidebar">
         <div className="brand-row"><div className="brand-icon"><Church size={21} strokeWidth={1.8} /></div><div className="brand-type"><strong>IHTCMS</strong><span>CHURCH MANAGEMENT</span></div><button className="sidebar-close icon-button" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={18} /></button></div>
@@ -404,7 +574,10 @@ export function ProductionChurchApp() {
           <div className="topbar-right">
             <span className="today-chip"><CalendarDays size={14} /> {today}</span>
             {saving && <span className="live-saving-indicator">Saving…</span>}
-            <button className="topbar-notice icon-button" onClick={() => navigate(canAccess(activeRole, 'announcements') ? 'announcements' : 'dashboard')} aria-label="Open announcements"><Bell size={17} /><i /></button>
+            <InstallAppButton />
+            <PushNotificationButton client={client} churchId={context.churchId} />
+            <button className="icon-button password-shortcut" onClick={() => setShowPasswordModal(true)} aria-label="Change password" title="Change password"><KeyRound size={18} /></button>
+            <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
             <label className="role-preview"><span>Role</span><select value={activeRole} onChange={(event) => setActiveRole(event.target.value as Role)} aria-label="Active church role">{context.roles.map((role) => <option value={role} key={role}>{ROLE_LABELS[role]}</option>)}</select><ChevronDown size={13} /></label>
             <div className="topbar-avatar-wrap"><Avatar name={actorName} size="sm" /><span className="avatar-online" /></div>
           </div>
@@ -414,13 +587,23 @@ export function ProductionChurchApp() {
         <footer className="app-footer"><span>© 2026 IHTCMS</span><span>Live records · role-controlled access</span><button onClick={() => navigate('settings')}>Privacy &amp; settings</button></footer>
       </div>
       {toast && <div className="toast-message" role="status"><span><Check size={15} /></span>{toast}</div>}
+      <Modal open={Boolean(loginBriefing)} title="Welcome back — here is what is new" description="A short, role-relevant briefing for your church workspace." onClose={() => setLoginBriefing(null)} size="md" footer={<Button onClick={() => setLoginBriefing(null)}>Continue to workspace</Button>}>
+        {loginBriefing && <div className="login-briefing">
+          {loginBriefing.announcements.length > 0 && <section className="login-briefing-section"><div className="login-briefing-heading"><Megaphone size={18} /><h3>New announcements</h3><span>{loginBriefing.announcements.length}</span></div>{loginBriefing.announcements.map((item) => <article className="login-briefing-card" key={item.id}><strong>{item.title}</strong><p>{item.body}</p>{item.publishedAt && <small>Published {new Intl.DateTimeFormat('en-GH', { day: 'numeric', month: 'short' }).format(new Date(item.publishedAt))}</small>}</article>)}{canAccess(activeRole, 'announcements') && <Button variant="secondary" onClick={() => { setLoginBriefing(null); navigate('announcements'); }}>Open announcements</Button>}</section>}
+          {loginBriefing.programmeItems.length > 0 && <section className="login-briefing-section"><div className="login-briefing-heading"><CalendarDays size={18} /><h3>Upcoming programme preparation</h3><span>{loginBriefing.programmeItems.length}</span></div>{loginBriefing.programmeItems.map((item) => <article className="login-briefing-card" key={item.id}><strong>{item.title}</strong><p>{new Intl.DateTimeFormat('en-GH', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${item.startDate}T12:00:00`))}{item.startTime ? ` · ${item.startTime}` : ''}{item.venue ? ` · ${item.venue}` : ''}</p>{item.description && <small>{item.description}</small>}</article>)}{canAccess(activeRole, 'programme') && <Button variant="secondary" onClick={() => { setLoginBriefing(null); navigate('programme'); }}>Open programme</Button>}</section>}
+        </div>}
+      </Modal>
+      <Modal open={showPasswordModal} title="Change your password" description="Use a unique password that you do not share. This Supabase identity may also be used by other connected apps." onClose={() => setShowPasswordModal(false)} size="sm">
+        <PasswordUpdateForm onSubmit={changePassword} forced={false} />
+      </Modal>
     </div>
   );
 }
 
-function SignInScreen({ email, password, busy, error, onEmail, onPassword, onSubmit }: { email: string; password: string; busy: boolean; error: string; onEmail: (value: string) => void; onPassword: (value: string) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+function SignInScreen({ email, password, busy, error, onEmail, onPassword, onSubmit, theme, onToggleTheme }: { email: string; password: string; busy: boolean; error: string; onEmail: (value: string) => void; onPassword: (value: string) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void; theme: ColorTheme; onToggleTheme: () => void }) {
   return (
     <main className="auth-screen">
+      <div className="auth-theme-toggle"><ThemeToggleButton theme={theme} onToggle={onToggleTheme} /></div>
       <section className="auth-card">
         <div className="auth-brand"><span className="auth-brand-icon"><Church size={23} /></span><div><strong>IHTCMS</strong><small>CHURCH MANAGEMENT</small></div></div>
         <span className="auth-eyebrow">SECURE CHURCH WORKSPACE</span>
@@ -435,6 +618,60 @@ function SignInScreen({ email, password, busy, error, onEmail, onPassword, onSub
         <div className="auth-footnote"><span><span className="live-dot" /> Database-backed records</span><p>Access is invitation-only. Public sign-up is disabled. Ask your church administrator to provision an account if you do not have one.</p></div>
       </section>
     </main>
+  );
+}
+
+function PasswordChangeScreen({ email, onSubmit, onSignOut, theme, onToggleTheme }: { email: string; onSubmit: (password: string) => Promise<void>; onSignOut: () => void; theme: ColorTheme; onToggleTheme: () => void }) {
+  return (
+    <main className="auth-screen password-required-screen">
+      <div className="auth-theme-toggle"><ThemeToggleButton theme={theme} onToggle={onToggleTheme} /></div>
+      <section className="auth-card password-required-card">
+        <div className="auth-brand"><span className="auth-brand-icon"><Church size={23} /></span><div><strong>IHTCMS</strong><small>CHURCH MANAGEMENT</small></div></div>
+        <span className="auth-eyebrow">REQUIRED FIRST-LOGIN STEP</span>
+        <h1>Set your password</h1>
+        <p className="auth-intro">Welcome{email ? `, ${email}` : ''}. Replace the temporary password before entering your church workspace.</p>
+        <PasswordUpdateForm onSubmit={onSubmit} forced />
+        <div className="auth-footnote password-signout"><Button variant="ghost" onClick={onSignOut}><LogOut size={15} /> Sign out</Button></div>
+      </section>
+    </main>
+  );
+}
+
+function PasswordUpdateForm({ onSubmit, forced }: { onSubmit: (password: string) => Promise<void>; forced: boolean }) {
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError('');
+    if (password.length < 10) {
+      setError('Choose a password with at least 10 characters.');
+      return;
+    }
+    if (password !== confirmation) {
+      setError('The passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await onSubmit(password);
+      setPassword('');
+      setConfirmation('');
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'The password could not be updated. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="auth-form password-update-form" onSubmit={submit}>
+      <Field label="New password" required hint="Use at least 10 characters. This password applies to this Supabase identity wherever it is used."><input type="password" autoComplete="new-password" minLength={10} value={password} onChange={(event) => setPassword(event.target.value)} required autoFocus={forced} /></Field>
+      <Field label="Confirm new password" required><input type="password" autoComplete="new-password" minLength={10} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required /></Field>
+      {error && <p className="auth-error" role="alert">{error}</p>}
+      <Button type="submit" disabled={busy}><KeyRound size={16} />{busy ? 'Updating password…' : forced ? 'Set password and continue' : 'Update password'}</Button>
+    </form>
   );
 }
 

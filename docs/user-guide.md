@@ -2,9 +2,32 @@
 
 ## Production access
 
-Open the SSO-protected Vercel deployment and sign in with the Supabase Auth account assigned to your church. Public self-sign-up is disabled. If your account is not provisioned, contact the church Super Admin; the current app does not invite users or grant church roles.
+Open the SSO-protected Vercel deployment and sign in with the Supabase Auth account assigned to your church. Public self-sign-up is disabled. If you do not have an account, ask a church Admin or Super Admin to add you in **Church users**. After sign-in, IHTCMS may show new announcements for your roles and programme items coming up soon.
+
+New accounts created by IHTCMS use a one-time temporary password. At your first sign-in, you must choose a new password before entering the workspace. Signed-in users can change their password any time using the key icon in the top bar. This updates the Supabase Auth identity, so the new password may also apply to other connected apps that use that same identity. If you are locked out, contact the system administrator; self-service password recovery is not included yet.
 
 In production, records are read from and written to Supabase. Database row-level security—not a browser selector—enforces church membership, member/visitor permissions, finance restrictions, pastoral-note privacy and assigned usher services. The top-right **Role** selector only previews roles already assigned to your signed-in account. The Vercel deployment remains SSO-protected.
+
+## Install and notifications
+
+Use **Install app** in the top bar to add IHTCMS to the app launcher on a laptop, phone or tablet. If the browser does not offer a direct install prompt, follow the in-app steps for its browser menu. On iPhone or iPad, open IHTCMS in Safari, choose **Share → Add to Home Screen**, then launch the installed app.
+
+Push notifications are optional and enabled per device. Open the bell button, then choose **Enable push notifications** and allow the browser prompt. You receive published announcements and programme reminders only when you have an active selected church role and a matching device subscription. Programme reminders are scheduled 24 hours and 1 hour before the event. Turn them off from the same panel or your device's site settings. iPhone/iPad push requires iOS/iPadOS 16.4+ and the installed Home Screen app. The login briefing is separate from push and shows only new relevant announcements plus upcoming role-targeted programme preparation.
+
+## Admin and Super Admin: manage church users
+
+1. Open **Church users** and choose **Add user**.
+2. Enter the person's name and email, then select an ordinary church role. A new Auth account is created with a strong temporary password. The password is shown once; copy it and share it securely with the intended user. IHTCMS does not send invitation emails. Only a Super Admin may choose the Super Admin role.
+3. If the email already exists in the shared Supabase Auth project, IHTCMS links that identity to the church role without changing its password or access to other applications.
+4. Use **Remove** to deactivate the person's IHTCMS access. This does not delete the shared Auth account or affect other apps. Access can be restored later by an Admin if the removed roles are ordinary roles; only a Super Admin can restore Super Admin access. The final active Super Admin cannot be removed, and an administrator cannot remove their own access from this screen.
+
+The app checks church membership when loading data and periodically while open. A removed account is signed out of this IHTCMS browser when its inactive role is detected; the global Supabase identity is retained.
+
+## Audit and account security
+
+**Settings → Audit & security log** shows the latest audit events available to the signed-in Super Admin. Search the activity and export the visible results to CSV. Sensitive record changes, user access changes, sign-ins and password changes are logged with actor, time and summary. Passwords, temporary passwords, access tokens and full private-row snapshots are not recorded.
+
+Use the sun/moon button in the top bar to switch between light and dark mode. The preference is stored in the current browser.
 
 ## Getting oriented in the local demo
 
@@ -33,9 +56,9 @@ In the live workspace, administrators choose a service template when creating a 
 ### Add a programme item
 
 1. Open **Programme** and choose **Add programme item**.
-2. Add a title, date, time, venue, ministry, responsible person and description.
-3. Use the month arrows and year selector to browse the calendar, or switch to list view.
-4. A planned event can be marked completed or cancelled.
+2. Add a title, date, time, venue, ministry, responsible person and description, then choose at least one recipient role for reminders.
+3. People with a matching active role and an opted-in device receive programme reminders 24 hours and 1 hour before the event.
+4. Use the month arrows and year selector to browse the calendar, or switch to list view. A planned event can be marked completed or cancelled.
 
 ### Record income or expenses
 
@@ -57,7 +80,7 @@ In the live workspace, administrators choose a service template when creating a 
 
 ### Publish an announcement
 
-Draft and publish an internal notice in **Announcements**. “Publish” only changes its state on the noticeboard; this version does not send SMS or email.
+Draft and publish an internal notice in **Announcements**. Choose at least one recipient role; publication queues a push notification for opted-in devices with a matching active role. No SMS or email is sent. Keep sensitive personal or pastoral information out of notification text that may appear on a lock screen.
 
 ## Export and demo reset
 
@@ -79,4 +102,4 @@ In production, the selector only switches among roles already assigned to your s
 | Ministry Leader | Programme items for assigned ministries and published announcements |
 | Viewer | Read-only overview, programme, sermons, published announcements and reports |
 
-Database row-level security is authoritative; hiding buttons is not a security boundary. The current app does not include user invitation or role-provisioning screens, so an authorized administrator must provision accounts and roles through a trusted workflow.
+Database row-level security is authoritative; hiding buttons is not a security boundary. Admins and Super Admins can provision ordinary church users through the protected user-management service; only Super Admins can grant or manage Super Admin access. IHTCMS uses caller-JWT, role-checked RPCs for IHTCMS user-role changes. The shared Supabase Auth identity remains intact when church access is removed.

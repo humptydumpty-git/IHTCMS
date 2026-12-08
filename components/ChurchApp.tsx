@@ -16,7 +16,8 @@ import { Reports } from '@/components/modules/Reports';
 import { Sermons } from '@/components/modules/Sermons';
 import { Settings } from '@/components/modules/Settings';
 import { Visitors } from '@/components/modules/Visitors';
-import { Avatar } from '@/components/ui';
+import { Avatar, PageHeading, Panel } from '@/components/ui';
+import { ThemeToggleButton, useColorTheme } from '@/components/ThemeToggle';
 import { canAccess, canWrite, visibleModules } from '@/lib/permissions';
 import { createDemoState } from '@/lib/seed';
 import { dateOnly } from '@/lib/format';
@@ -43,14 +44,15 @@ const navItems: Array<{ key: ModuleKey; label: string; icon: typeof LayoutDashbo
   { key: 'sermons', label: 'Sermons', icon: BookOpen, group: 'community' },
   { key: 'visitors', label: 'Visitors', icon: UserRoundPlus, group: 'community' },
   { key: 'announcements', label: 'Announcements', icon: Megaphone, group: 'community' },
-  { key: 'reports', label: 'Reports', icon: BarChart3, group: 'workspace' },
-  { key: 'settings', label: 'Settings', icon: Settings2, group: 'workspace' },
+    { key: 'reports', label: 'Reports', icon: BarChart3, group: 'workspace' },
+    { key: 'users', label: 'Church users', icon: ShieldCheck, group: 'workspace' },
+    { key: 'settings', label: 'Settings', icon: Settings2, group: 'workspace' },
 ];
 const titleFor: Record<ModuleKey, string> = {
-  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', reports: 'Reports', settings: 'Settings',
+  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', reports: 'Reports', settings: 'Settings', users: 'Church users',
 };
 const noticeText: Record<ModuleKey, string> = {
-  dashboard: 'A steady rhythm of care, service and connection.', members: 'Member record saved.', attendance: 'Attendance record updated.', programme: 'Programme updated.', finance: 'Finance entry saved.', sermons: 'Sermon archive updated.', visitors: 'Visitor follow-up updated.', announcements: 'Noticeboard updated.', reports: 'Report ready.', settings: 'Workspace settings updated.',
+  dashboard: 'A steady rhythm of care, service and connection.', members: 'Member record saved.', attendance: 'Attendance record updated.', programme: 'Programme updated.', finance: 'Finance entry saved.', sermons: 'Sermon archive updated.', visitors: 'Visitor follow-up updated.', announcements: 'Noticeboard updated.', reports: 'Report ready.', settings: 'Workspace settings updated.', users: 'Demo account management is not connected to Supabase Auth.',
 };
 
 function makeAudit(state: ChurchState, role: Role, action: string, entity: string, entityId: string, summary: string): ChurchState['auditLogs'] {
@@ -62,6 +64,7 @@ export function ChurchApp() {
   const [activeRole, setActiveRole] = useState<Role>('admin');
   const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
   const [hydrated, setHydrated] = useState(false);
+  const { theme, toggleTheme } = useColorTheme();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -242,11 +245,12 @@ export function ChurchApp() {
     announcements: <Announcements state={state} canEdit={canWrite(activeRole, 'announcements')} actorName={actorName} onSave={saveAnnouncement} onStatusChange={changeAnnouncementStatus} />,
     reports: <Reports state={state} role={activeRole} />,
     settings: <Settings state={state} role={activeRole} onSaveProfile={saveProfile} onReset={resetDemo} />,
+    users: <div className="module-page"><PageHeading eyebrow="DEMO ONLY" title="Church user access" description="This browser-only preview cannot create or deactivate Supabase accounts." /><Panel title="Live account management" subtitle="Use the authenticated IHTCMS workspace to manage real church access."><p>Production user administration is secured by your active church role. Admins and Super Admins can add users and deactivate non-Super-Admin access; only a Super Admin may grant or manage Super Admin access.</p></Panel></div>,
   };
   const welcomeDate = new Intl.DateTimeFormat('en-GH', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
 
   return (
-    <div className={`app-shell ${sidebarOpen ? 'sidebar-is-open' : ''}`}>
+    <div className={`app-shell ${sidebarOpen ? 'sidebar-is-open' : ''}`} data-theme={theme}>
       <div className="mobile-overlay" onClick={() => setSidebarOpen(false)} />
       <aside className="sidebar">
         <div className="brand-row"><div className="brand-icon"><Church size={21} strokeWidth={1.8} /></div><div className="brand-type"><strong>IHTCMS</strong><span>CHURCH MANAGEMENT</span></div><button className="sidebar-close icon-button" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={18} /></button></div>
@@ -270,6 +274,7 @@ export function ChurchApp() {
           <div className="topbar-right">
             <span className="today-chip"><CalendarDays size={14} /> {welcomeDate}</span>
             <button className="topbar-notice icon-button" onClick={() => navigate(canAccess(activeRole, 'announcements') ? 'announcements' : 'dashboard')} aria-label="Open announcements"><Bell size={17} /><i /></button>
+            <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
             <label className="role-preview"><span>Preview role</span><select value={activeRole} onChange={(event) => changeRole(event.target.value as Role)} aria-label="Preview role">{Object.entries(ROLE_LABELS).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><ChevronDown size={13} /></label>
             <div className="topbar-avatar-wrap"><Avatar name={actorName} size="sm" /><span className="avatar-online" /></div>
           </div>

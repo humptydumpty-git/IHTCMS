@@ -10,6 +10,7 @@ export function Button({
   className = '',
   type = 'button',
   form,
+  title,
   onClick,
   disabled = false,
 }: {
@@ -19,11 +20,12 @@ export function Button({
   className?: string;
   type?: 'button' | 'submit' | 'reset';
   form?: string;
+  title?: string;
   onClick?: () => void;
   disabled?: boolean;
 }) {
   return (
-    <button type={type} form={form} className={`button button-${variant} button-${size} ${className}`} onClick={onClick} disabled={disabled}>
+    <button type={type} form={form} title={title} className={`button button-${variant} button-${size} ${className}`} onClick={onClick} disabled={disabled}>
       {children}
     </button>
   );

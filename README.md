@@ -1,6 +1,6 @@
-# IHTCMS — Church Management System
+# IHTCMS — In His Time Ministry Church Management System
 
-IHTCMS is a responsive church operations workspace built around the supplied Church Management System Analysis & Design Brief. It includes the five MVP areas—members, attendance, programme, basic finance and sermons—plus visitor follow-up, announcements, reports, role-aware navigation and audit history.
+IHTCMS is a responsive, installable church operations workspace for membership, attendance, programmes, finance, sermons, visitor care, announcements, reporting and settings. The live workspace uses Supabase Auth and the isolated `ihtcms` PostgreSQL schema. Admins and Super Admins can manage ordinary church access; only Super Admins can grant or manage Super Admin access.
 
 ## Start locally
 
@@ -9,51 +9,63 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. With no Supabase variables in local development, the app opens the fictional browser-only demo.
+Open `http://localhost:3000`. Without Supabase variables in local development, the app opens the fictional browser-only demo.
 
 ```bash
 npm run typecheck
 npm run build
 ```
 
-## Modules
+## Features
 
-- **Overview:** membership and attendance totals, upcoming programmes, sermons and role-limited finance summary.
-- **Members:** searchable register, add/edit/archive, household links, requested statuses, and restricted pastoral notes.
-- **Attendance:** reusable service templates, service headcounts, member check-ins, service-scoped Usher assignments and CSV export.
-- **Programme:** calendar/list views, ministry ownership, responsible people and event status.
-- **Finance:** basic income/expense ledger and CSV summaries; not a replacement for double-entry accounting.
-- **Sermons:** searchable messages, scripture references, tags and optional media URLs.
-- **Visitors:** guest follow-up and controlled conversion to a member record.
-- **Announcements:** draft/published/archived internal notices; email and SMS sending are not included.
-- **Reports and Settings:** privacy-aware aggregates, exports, role guidance, profile settings and audit history.
+- Church member register, household links, requested membership statuses and restricted pastoral notes.
+- Service templates, attendance headcounts, individual check-ins and service-scoped Usher assignments.
+- Calendar/list programmes, basic income/expense ledger, sermon archive, visitor follow-up and announcements.
+- Role-aware navigation, CSV exports and audit history for sensitive records and account/security events.
+- Role-scoped announcement targeting, opt-in web push, 24-hour and 1-hour programme reminders, and a login-time briefing of new/relevant announcements and upcoming preparation.
+- Admin/Super-Admin user access, role-checked provisioning, audited deactivation/restoration and protection of the last active Super Admin.
+- First-sign-in password change for newly created accounts, plus password change at any time while signed in.
+- Original green-and-gold light palette by default, navy dark/night theme, 16 px body text and 44 px minimum touch targets.
+- PWA installation on laptops, phones and tablets, with an offline shell that does not cache private records.
 
-Member statuses are **Active**, **Inactive**, **Transferred**, **Deceased**, **Left**, **Dead**, **No more with us**, and **Travelled**.
+A new account receives a randomly generated temporary password shown once. Share it securely; no invitation email is sent by IHTCMS. If an email already belongs to the shared Supabase Auth project, IHTCMS can associate the existing identity without changing its password or other app access. Removing access deactivates that person's IHTCMS church role—it does not delete the shared Supabase Auth identity. The last active Super Admin cannot be deactivated.
 
 ## Demo and production modes
 
-Local development without Supabase configuration uses fictional sample records stored in that browser's `localStorage`. The demo role selector is for workflow previews only; it is not authentication and must never be treated as a security boundary. Do not enter real member information, pastoral notes, visitor contacts or financial records in demo mode.
+Local development without Supabase configuration uses fictional sample records stored in that browser's `localStorage`. The demo role selector is a workflow preview only, not authentication or a security boundary. Do not enter real member information, pastoral notes, visitor contacts or financial records in demo mode.
 
-In production, IHTCMS uses Supabase Auth and the isolated `ihtcms` PostgreSQL schema. The frontend uses only a Supabase publishable key; PostgreSQL row-level security is the authorization boundary. If production configuration is missing, the app displays a setup notice rather than falling back to the demo.
+Production uses Supabase Auth and the isolated `ihtcms` schema. The frontend uses only a Supabase publishable key; PostgreSQL row-level security is the authorization boundary. Admin/Super-Admin user provisioning runs through a JWT-protected Supabase Edge Function with server-side secrets; only Super Admins can grant/manage Super Admin access. The service-role key is never placed in Vercel environment variables, source control or browser code.
 
-Configure these Vercel environment variables for the production environment:
+Configure these Vercel environment variables (the VAPID key is browser-safe):
 
 ```dotenv
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+NEXT_PUBLIC_WEB_PUSH_VAPID_PUBLIC_KEY=
 ```
 
-Never place a Supabase `service_role` or secret API key in `NEXT_PUBLIC_` variables or browser code. Supabase public sign-up remains disabled; accounts and church roles must be provisioned by an authorized administrator. The production deployment at `https://ihtcms.vercel.app` remains protected by Vercel SSO.
+Store `WEB_PUSH_VAPID_PRIVATE_JWK`, `WEB_PUSH_VAPID_PUBLIC_KEY` and `WEB_PUSH_VAPID_SUBJECT` only in Supabase Edge Function secrets. The dispatch token lives in Supabase Vault and is forwarded by the scheduled `pg_cron` job; never put it or the VAPID private key in Vercel or source control.
 
-## Database
+Supabase public sign-up remains disabled. The production deployment at `https://ihtcms.vercel.app` remains protected by Vercel SSO. Password changes update the Supabase Auth identity and may therefore apply to other connected apps that use the same identity. If a user cannot sign in, password recovery still requires the project administrator.
 
-The schema and member-status changes are maintained in:
+## Database and server-side function
+
+IHTCMS database migrations are maintained in:
 
 - `supabase/migrations/20261208022206_initial_church_management.sql`
 - `supabase/migrations/20261208022216_add_requested_member_statuses.sql`
 - `supabase/migrations/20261208022641_add_attendance_service_setup.sql`
+- `supabase/migrations/20261208085440_add_security_event_logging.sql`
+- `supabase/migrations/20261208085941_add_user_management_rpcs.sql`
+- `supabase/migrations/20261208090207_scope_church_user_restore.sql`
+- `supabase/migrations/20261208122036_role_scoped_notifications_and_admin_access.sql`
+- `supabase/migrations/20261208122421_reconcile_programme_reminder_fanout.sql`
 
-The IHTCMS tables and functions live in a separate `ihtcms` schema to avoid collisions with existing `public` application tables. The selected Supabase project is shared with ShopFloorPOS and other applications; the migrations do not modify their public tables or Auth settings and append `ihtcms` to the authenticator role's schema list. Supabase's REST health metadata still reports only `public,graphql_public`, so confirm effective API exposure before onboarding anyone or importing records. Review [deployment guidance](docs/deployment.md) for the safety notes and initial administrator bootstrap.
+The JWT-verified `ihtcms-user-admin` Edge Function source is in `supabase/functions/ihtcms-user-admin/index.ts`. It checks active church membership, permits Admins and Super Admins to manage ordinary access, restricts Super Admin access changes to Super Admins, scopes changes to one church, and never globally deletes Supabase Auth users. The server-side service key is used only for Supabase Auth Admin operations. IHTCMS database reads and writes use the caller's JWT and narrow, role-checked SECURITY DEFINER RPCs; the function does not need `service_role` access to the `ihtcms` schema or tables. The secret-gated `ihtcms-push-dispatch` function uses the anon key and narrow worker RPCs; see [deployment guidance](docs/deployment.md) for Vault/VAPID configuration. Do not copy a service key into client or Vercel settings.
+
+IHTCMS tables and functions live in a separate `ihtcms` schema to avoid collisions with existing `public` application tables. The selected Supabase project is shared with ShopFloorPOS and other applications; the IHTCMS migrations leave their public tables and shared Auth settings intact. The church and confirmed Super Admin are already provisioned. No member, visitor, attendance or financial records have been imported. The user has confirmed the live system opens and works; comprehensive role-by-role browser tests remain part of rollout validation.
+
+Review [deployment guidance](docs/deployment.md) for Supabase/Vercel safety notes and [user guide](docs/user-guide.md) for daily workflows.
 
 ## Documentation
 
@@ -63,4 +75,4 @@ The IHTCMS tables and functions live in a separate `ihtcms` schema to avoid coll
 
 ## Tech
 
-Next.js App Router, React, TypeScript, responsive CSS, Supabase Auth and PostgreSQL with row-level security.
+Next.js App Router, React, TypeScript, responsive CSS, installable PWA/service worker, Supabase Auth, PostgreSQL row-level security and Supabase Edge Functions.
