@@ -7,16 +7,14 @@ import { formatDate, timeAgo } from '@/lib/format';
 import { canAccess, canWrite } from '@/lib/permissions';
 import { ROLE_LABELS } from '@/lib/types';
 import type { ChurchProfile, ChurchState, ModuleKey, Role } from '@/lib/types';
-import type { IhtcmsSupabaseClient } from '@/lib/supabase';
 import { Button, Field, Modal, PageHeading, Panel, StatusBadge } from '@/components/ui';
-import { UserManagement } from '@/components/modules/UserManagement';
 
 const modules: Array<{ key: ModuleKey; label: string }> = [
-  { key: 'dashboard', label: 'Dashboard' }, { key: 'members', label: 'Members' }, { key: 'attendance', label: 'Attendance' }, { key: 'programme', label: 'Programme' }, { key: 'finance', label: 'Finance' }, { key: 'sermons', label: 'Sermons' }, { key: 'visitors', label: 'Visitors' }, { key: 'announcements', label: 'Announcements' }, { key: 'reports', label: 'Reports' }, { key: 'settings', label: 'Settings' },
+  { key: 'dashboard', label: 'Dashboard' }, { key: 'members', label: 'Members' }, { key: 'attendance', label: 'Attendance' }, { key: 'programme', label: 'Programme' }, { key: 'finance', label: 'Finance' }, { key: 'sermons', label: 'Sermons' }, { key: 'visitors', label: 'Visitors' }, { key: 'announcements', label: 'Announcements' }, { key: 'reports', label: 'Reports' }, { key: 'settings', label: 'Settings' }, { key: 'users', label: 'Church users' },
 ];
 const roles = Object.keys(ROLE_LABELS) as Role[];
 
-export function Settings({ state, role, onSaveProfile, onReset, mode = 'demo', client, churchId, currentUserId, onRefresh }: { state: ChurchState; role: Role; onSaveProfile: (profile: ChurchProfile) => void | Promise<void>; onReset: () => void; mode?: 'demo' | 'production'; client?: IhtcmsSupabaseClient; churchId?: string; currentUserId?: string; onRefresh?: () => void | Promise<void> }) {
+export function Settings({ state, role, onSaveProfile, onReset, mode = 'demo' }: { state: ChurchState; role: Role; onSaveProfile: (profile: ChurchProfile) => void | Promise<void>; onReset: () => void; mode?: 'demo' | 'production' }) {
   const [profile, setProfile] = useState<ChurchProfile>(state.profile);
   const [showReset, setShowReset] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -65,8 +63,6 @@ export function Settings({ state, role, onSaveProfile, onReset, mode = 'demo', c
           <div className="data-safeguard-list"><div><span className="safeguard-icon"><Database size={16} /></span><div><strong>{mode === 'demo' ? 'Browser storage' : 'Supabase database'}</strong><p>{mode === 'demo' ? "Demo records live in this browser's local storage. Clearing browser data removes them." : 'Live records are saved to the isolated IHTCMS schema and protected by row-level security.'}</p></div></div><div><span className="safeguard-icon"><ArrowDownToLine size={16} /></span><div><strong>Export before sharing</strong><p>CSV exports are available in Members, Attendance, Finance and Reports.</p></div></div><div><span className="safeguard-icon"><KeyRound size={16} /></span><div><strong>{mode === 'demo' ? 'No production login' : 'Authenticated access'}</strong><p>{mode === 'demo' ? 'Do not enter real pastoral notes, member details or giving data in this demo.' : 'Sign-in uses Supabase Auth. Never share your password; access is granted by church role.'}</p></div></div></div>
           <div className="settings-button-row"><Button variant="secondary" onClick={exportBackup}><ArrowDownToLine size={15} /> Export data inventory</Button>{mode === 'demo' && <Button variant="danger" onClick={() => setShowReset(true)}><RotateCcw size={15} /> Reset demo data</Button>}</div>
         </Panel>
-
-        {mode === 'production' && role === 'super_admin' && client && churchId && currentUserId && <UserManagement client={client} churchId={churchId} currentUserId={currentUserId} onRefresh={onRefresh} />}
 
         <Panel title="Role access overview" subtitle="Suggested access boundaries from the analysis brief" className="role-matrix-panel">
           <div className="role-matrix-scroll"><table className="role-matrix"><thead><tr><th>Role</th>{modules.map((module) => <th key={module.key}>{module.label}</th>)}</tr></thead><tbody>{roles.map((item) => <tr key={item}><th>{ROLE_LABELS[item]}</th>{modules.map((module) => <td key={module.key}><span className={`role-cell ${canAccess(item, module.key) ? (canWrite(item, module.key) ? 'write' : 'read') : 'none'}`}>{canAccess(item, module.key) ? canWrite(item, module.key) ? 'Edit' : 'View' : '—'}</span></td>)}</tr>)}</tbody></table></div>

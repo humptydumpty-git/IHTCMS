@@ -1,9 +1,9 @@
 import type { ModuleKey, Role } from './types';
 
 const readableModules: Record<Role, ModuleKey[]> = {
-  super_admin: ['dashboard', 'members', 'attendance', 'programme', 'finance', 'sermons', 'visitors', 'announcements', 'reports', 'settings'],
+  super_admin: ['dashboard', 'members', 'attendance', 'programme', 'finance', 'sermons', 'visitors', 'announcements', 'reports', 'settings', 'users'],
   pastor: ['dashboard', 'members', 'attendance', 'programme', 'sermons', 'visitors', 'announcements', 'reports'],
-  admin: ['dashboard', 'members', 'attendance', 'programme', 'visitors', 'announcements', 'reports'],
+  admin: ['dashboard', 'members', 'attendance', 'programme', 'visitors', 'announcements', 'reports', 'users'],
   treasurer: ['dashboard', 'finance', 'reports'],
   usher: ['dashboard', 'attendance'],
   ministry_leader: ['dashboard', 'programme', 'announcements'],
@@ -21,6 +21,7 @@ const writableRoles: Record<ModuleKey, Role[]> = {
   announcements: ['super_admin', 'admin', 'pastor'],
   reports: [],
   settings: ['super_admin'],
+  users: ['super_admin', 'admin'],
 };
 
 export function canAccess(role: Role, module: ModuleKey): boolean {

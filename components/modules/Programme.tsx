@@ -3,7 +3,8 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, CalendarPlus, Check, ChevronDown, Clock3, List, MapPin, Plus, X } from 'lucide-react';
 import { dateOnly, formatDate, formatShortDate } from '@/lib/format';
-import type { ChurchState, ProgrammeItem, ProgrammeStatus } from '@/lib/types';
+import { ROLE_LABELS, type ChurchState, type ProgrammeItem, type ProgrammeStatus, type Role } from '@/lib/types';
+import { RoleRecipientPicker } from '@/components/RoleRecipientPicker';
 import { Button, EmptyState, Field, Modal, PageHeading, Panel, StatusBadge } from '@/components/ui';
 
 interface ProgrammeDraft {
@@ -16,9 +17,11 @@ interface ProgrammeDraft {
   ministry: string;
   ministryId?: string;
   responsiblePerson: string;
+  notificationRoles: Role[];
   status: ProgrammeStatus;
 }
-const blankProgramme = (ministry?: { id: string; name: string }): ProgrammeDraft => ({ title: '', startDate: dateOnly(), endDate: '', startTime: '09:00', venue: '', description: '', ministry: ministry?.name ?? '', ministryId: ministry?.id, responsiblePerson: '', status: 'Planned' });
+const allRoles = Object.keys(ROLE_LABELS) as Role[];
+const blankProgramme = (ministry?: { id: string; name: string }): ProgrammeDraft => ({ title: '', startDate: dateOnly(), endDate: '', startTime: '09:00', venue: '', description: '', ministry: ministry?.name ?? '', ministryId: ministry?.id, responsiblePerson: '', notificationRoles: allRoles, status: 'Planned' });
 
 export function Programme({ state, canEdit, onSave, onStatusChange, mode = 'demo', defaultMinistryId, allowChurchWide = true }: { state: ChurchState; canEdit: boolean; onSave: (item: ProgrammeItem) => void; onStatusChange: (id: string, status: ProgrammeStatus) => void; mode?: 'demo' | 'production'; defaultMinistryId?: string; allowChurchWide?: boolean }) {
   const [view, setView] = useState<'calendar' | 'list'>('calendar');
@@ -28,6 +31,7 @@ export function Programme({ state, canEdit, onSave, onStatusChange, mode = 'demo
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ProgrammeItem | null>(null);
   const [draft, setDraft] = useState<ProgrammeDraft>(() => blankProgramme(state.ministries?.find((ministry) => ministry.id === defaultMinistryId)));
+  const [roleError, setRoleError] = useState('');
 
   const year = monthDate.getFullYear();
   const month = monthDate.getMonth();
@@ -46,11 +50,16 @@ export function Programme({ state, canEdit, onSave, onStatusChange, mode = 'demo
   const monthLabel = new Intl.DateTimeFormat('en-GH', { month: 'long', year: 'numeric' }).format(monthStart);
 
   const defaultMinistry = state.ministries?.find((ministry) => ministry.id === defaultMinistryId && ministry.isActive);
-  const startCreate = (date = dateOnly()) => { setEditing(null); setDraft({ ...blankProgramme(defaultMinistry), startDate: date }); setModalOpen(true); };
-  const startEdit = (item: ProgrammeItem) => { setEditing(item); setDraft({ ...item, endDate: item.endDate ?? '', startTime: item.startTime ?? '', venue: item.venue ?? '', ministry: item.ministry ?? '', responsiblePerson: item.responsiblePerson ?? '' }); setModalOpen(true); };
+  const startCreate = (date = dateOnly()) => { setEditing(null); setRoleError(''); setDraft({ ...blankProgramme(defaultMinistry), startDate: date }); setModalOpen(true); };
+  const startEdit = (item: ProgrammeItem) => { setEditing(item); setRoleError(''); setDraft({ ...item, notificationRoles: item.notificationRoles?.length ? item.notificationRoles : allRoles, endDate: item.endDate ?? '', startTime: item.startTime ?? '', venue: item.venue ?? '', ministry: item.ministry ?? '', responsiblePerson: item.responsiblePerson ?? '' }); setModalOpen(true); };
   const updateDraft = <K extends keyof ProgrammeDraft>(key: K, value: ProgrammeDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (draft.notificationRoles.length === 0) {
+      setRoleError('Select at least one role to receive programme reminders.');
+      return;
+    }
+    setRoleError('');
     const item: ProgrammeItem = { ...draft, id: editing?.id ?? crypto.randomUUID() };
     if (!item.endDate) delete item.endDate;
     if (!item.startTime) delete item.startTime;
@@ -66,7 +75,7 @@ export function Programme({ state, canEdit, onSave, onStatusChange, mode = 'demo
 
   return (
     <div className="module-page">
-      <PageHeading eyebrow="GATHER & PLAN" title="Annual programme" description="Plan services and special moments for the year ahead. Keep dates, venues and ministry owners in one place." action={canEdit ? <Button onClick={() => startCreate()}><Plus size={16} /> Add programme item</Button> : undefined} />
+      <PageHeading eyebrow="GATHER & PLAN" title="Annual programme" description="Plan services and special moments. Choose who receives the programme reminders, sent 24 hours and 1 hour before each event." action={canEdit ? <Button onClick={() => startCreate()}><Plus size={16} /> Add programme item</Button> : undefined} />
       <div className="programme-layout">
         <Panel title="Programme calendar" subtitle="Plan with clarity. Keep the whole church in the loop." className="calendar-panel">
           <div className="calendar-toolbar">
@@ -115,6 +124,9 @@ export function Programme({ state, canEdit, onSave, onStatusChange, mode = 'demo
           <Field label="Responsible person"><input value={draft.responsiblePerson ?? ''} onChange={(event) => updateDraft('responsiblePerson', event.target.value)} placeholder="Name" /></Field>
           <Field label="Status"><select value={draft.status} onChange={(event) => updateDraft('status', event.target.value as ProgrammeStatus)}><option>Planned</option><option>Completed</option><option>Cancelled</option></select></Field>
           <Field label="Description" className="span-2"><textarea rows={4} value={draft.description} onChange={(event) => updateDraft('description', event.target.value)} placeholder="A short note to help everyone prepare…" /></Field>
+          <Field label="Notify these roles" className="span-2"><RoleRecipientPicker idPrefix="programme-role" value={draft.notificationRoles} onChange={(notificationRoles) => { updateDraft('notificationRoles', notificationRoles); setRoleError(''); }} /></Field>
+          {roleError && <p className="auth-error span-2" role="alert">{roleError}</p>}
+          <p className="form-hint span-2">Choose at least one role. People with a matching active role and an opted-in device receive the 24-hour and 1-hour push reminders.</p>
         </form>
       </Modal>
     </div>

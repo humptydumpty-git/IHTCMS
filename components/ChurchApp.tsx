@@ -16,7 +16,7 @@ import { Reports } from '@/components/modules/Reports';
 import { Sermons } from '@/components/modules/Sermons';
 import { Settings } from '@/components/modules/Settings';
 import { Visitors } from '@/components/modules/Visitors';
-import { Avatar } from '@/components/ui';
+import { Avatar, PageHeading, Panel } from '@/components/ui';
 import { ThemeToggleButton, useColorTheme } from '@/components/ThemeToggle';
 import { canAccess, canWrite, visibleModules } from '@/lib/permissions';
 import { createDemoState } from '@/lib/seed';
@@ -44,14 +44,15 @@ const navItems: Array<{ key: ModuleKey; label: string; icon: typeof LayoutDashbo
   { key: 'sermons', label: 'Sermons', icon: BookOpen, group: 'community' },
   { key: 'visitors', label: 'Visitors', icon: UserRoundPlus, group: 'community' },
   { key: 'announcements', label: 'Announcements', icon: Megaphone, group: 'community' },
-  { key: 'reports', label: 'Reports', icon: BarChart3, group: 'workspace' },
-  { key: 'settings', label: 'Settings', icon: Settings2, group: 'workspace' },
+    { key: 'reports', label: 'Reports', icon: BarChart3, group: 'workspace' },
+    { key: 'users', label: 'Church users', icon: ShieldCheck, group: 'workspace' },
+    { key: 'settings', label: 'Settings', icon: Settings2, group: 'workspace' },
 ];
 const titleFor: Record<ModuleKey, string> = {
-  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', reports: 'Reports', settings: 'Settings',
+  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', reports: 'Reports', settings: 'Settings', users: 'Church users',
 };
 const noticeText: Record<ModuleKey, string> = {
-  dashboard: 'A steady rhythm of care, service and connection.', members: 'Member record saved.', attendance: 'Attendance record updated.', programme: 'Programme updated.', finance: 'Finance entry saved.', sermons: 'Sermon archive updated.', visitors: 'Visitor follow-up updated.', announcements: 'Noticeboard updated.', reports: 'Report ready.', settings: 'Workspace settings updated.',
+  dashboard: 'A steady rhythm of care, service and connection.', members: 'Member record saved.', attendance: 'Attendance record updated.', programme: 'Programme updated.', finance: 'Finance entry saved.', sermons: 'Sermon archive updated.', visitors: 'Visitor follow-up updated.', announcements: 'Noticeboard updated.', reports: 'Report ready.', settings: 'Workspace settings updated.', users: 'Demo account management is not connected to Supabase Auth.',
 };
 
 function makeAudit(state: ChurchState, role: Role, action: string, entity: string, entityId: string, summary: string): ChurchState['auditLogs'] {
@@ -244,6 +245,7 @@ export function ChurchApp() {
     announcements: <Announcements state={state} canEdit={canWrite(activeRole, 'announcements')} actorName={actorName} onSave={saveAnnouncement} onStatusChange={changeAnnouncementStatus} />,
     reports: <Reports state={state} role={activeRole} />,
     settings: <Settings state={state} role={activeRole} onSaveProfile={saveProfile} onReset={resetDemo} />,
+    users: <div className="module-page"><PageHeading eyebrow="DEMO ONLY" title="Church user access" description="This browser-only preview cannot create or deactivate Supabase accounts." /><Panel title="Live account management" subtitle="Use the authenticated IHTCMS workspace to manage real church access."><p>Production user administration is secured by your active church role. Admins and Super Admins can add users and deactivate non-Super-Admin access; only a Super Admin may grant or manage Super Admin access.</p></Panel></div>,
   };
   const welcomeDate = new Intl.DateTimeFormat('en-GH', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
 

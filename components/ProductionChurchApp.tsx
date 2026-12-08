@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Activity, Bell, BookOpen, CalendarDays, Check, Church, ClipboardCheck, HandCoins, KeyRound, LayoutDashboard, LogOut, Menu, Megaphone, Settings2, UserRoundPlus, UsersRound, X, BarChart3, ChevronDown } from 'lucide-react';
+import { Activity, BookOpen, CalendarDays, Check, Church, ClipboardCheck, HandCoins, KeyRound, LayoutDashboard, LogOut, Menu, Megaphone, Settings2, Shield, UserRoundPlus, UsersRound, X, BarChart3, ChevronDown } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import { Announcements } from '@/components/modules/Announcements';
 import { Attendance } from '@/components/modules/Attendance';
@@ -13,7 +13,10 @@ import { Reports } from '@/components/modules/Reports';
 import { Sermons } from '@/components/modules/Sermons';
 import { Settings } from '@/components/modules/Settings';
 import { Visitors } from '@/components/modules/Visitors';
-import { Avatar, Button, Field, Modal } from '@/components/ui';
+import { UserManagement } from '@/components/modules/UserManagement';
+import { InstallAppButton } from '@/components/InstallAppButton';
+import { PushNotificationButton } from '@/components/PushNotificationButton';
+import { Avatar, Button, Field, Modal, PageHeading } from '@/components/ui';
 import { ThemeToggleButton, useColorTheme, type ColorTheme } from '@/components/ThemeToggle';
 import { canAccess, canWrite, visibleModules } from '@/lib/permissions';
 import { getSupabaseClient } from '@/lib/supabase';
@@ -30,17 +33,55 @@ const navItems: Array<{ key: ModuleKey; label: string; icon: typeof LayoutDashbo
   { key: 'visitors', label: 'Visitors', icon: UserRoundPlus, group: 'community' },
   { key: 'announcements', label: 'Announcements', icon: Megaphone, group: 'community' },
   { key: 'reports', label: 'Reports', icon: BarChart3, group: 'workspace' },
+  { key: 'users', label: 'Church users', icon: Shield, group: 'workspace' },
   { key: 'settings', label: 'Settings', icon: Settings2, group: 'workspace' },
 ];
 const titleFor: Record<ModuleKey, string> = {
-  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', reports: 'Reports', settings: 'Settings',
+  dashboard: 'Overview', members: 'Members', attendance: 'Attendance', programme: 'Programme', finance: 'Finance', sermons: 'Sermons', visitors: 'Visitors', announcements: 'Announcements', reports: 'Reports', settings: 'Settings', users: 'Church users',
 };
+
+type LoginBriefing = { announcements: Announcement[]; programmeItems: ProgrammeItem[] };
+
+function parseLoginBriefing(value: unknown): LoginBriefing | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as { announcements?: unknown; programmeItems?: unknown };
+  const announcements = Array.isArray(raw.announcements) ? raw.announcements.flatMap((item): Announcement[] => {
+    if (!item || typeof item !== 'object') return [];
+    const row = item as Record<string, unknown>;
+    if (typeof row.id !== 'string' || typeof row.title !== 'string' || typeof row.body !== 'string') return [];
+    return [{
+      id: row.id, title: row.title, body: row.body, audience: typeof row.audience === 'string' ? row.audience : 'Everyone',
+      notificationRoles: Array.isArray(row.notificationRoles) ? row.notificationRoles as Role[] : undefined,
+      status: 'Published', publishedAt: typeof row.publishedAt === 'string' ? row.publishedAt : undefined,
+      expiresAt: typeof row.expiresAt === 'string' ? row.expiresAt : undefined,
+      createdBy: typeof row.createdBy === 'string' ? row.createdBy : 'IHTCMS',
+    }];
+  }) : [];
+  const programmeItems = Array.isArray(raw.programmeItems) ? raw.programmeItems.flatMap((item): ProgrammeItem[] => {
+    if (!item || typeof item !== 'object') return [];
+    const row = item as Record<string, unknown>;
+    if (typeof row.id !== 'string' || typeof row.title !== 'string' || typeof row.startDate !== 'string') return [];
+    const status = String(row.status ?? 'planned').toLowerCase();
+    return [{
+      id: row.id, title: row.title, startDate: row.startDate,
+      endDate: typeof row.endDate === 'string' ? row.endDate : undefined,
+      startTime: typeof row.startTime === 'string' ? row.startTime : undefined,
+      venue: typeof row.venue === 'string' ? row.venue : undefined,
+      description: typeof row.description === 'string' ? row.description : '',
+      ministry: typeof row.ministry === 'string' ? row.ministry : undefined,
+      notificationRoles: Array.isArray(row.notificationRoles) ? row.notificationRoles as Role[] : undefined,
+      status: status === 'completed' ? 'Completed' : status === 'cancelled' ? 'Cancelled' : 'Planned',
+    }];
+  }) : [];
+  return announcements.length || programmeItems.length ? { announcements, programmeItems } : null;
+}
 
 export function ProductionChurchApp() {
   const client = useMemo(() => getSupabaseClient(), []);
   const authVersion = useRef(0);
   const pendingLoginAudit = useRef(false);
   const passwordUpdateInProgress = useRef(false);
+  const loginBriefingRequest = useRef<{ userId: string; promise: Promise<{ data: unknown; error: unknown }> } | null>(null);
   const { theme, toggleTheme } = useColorTheme();
   const [screen, setScreen] = useState<'checking' | 'signed-out' | 'loading' | 'ready' | 'password-change' | 'no-membership' | 'error'>('checking');
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -57,6 +98,7 @@ export function ProductionChurchApp() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
   const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [loginBriefing, setLoginBriefing] = useState<LoginBriefing | null>(null);
 
   const bootstrap = useCallback(async (user: User) => {
     const version = ++authVersion.current;
@@ -77,10 +119,25 @@ export function ProductionChurchApp() {
         if (auditError) pendingLoginAudit.current = true;
       }
       const nextState = await loadProductionState(client, nextContext);
+      if (!loginBriefingRequest.current || loginBriefingRequest.current.userId !== user.id) {
+        const promise = (client as any).rpc('consume_login_briefing', { _church_id: nextContext.churchId })
+          .then(({ data, error }: { data: unknown; error: unknown }) => ({ data, error }));
+        loginBriefingRequest.current = { userId: user.id, promise };
+      }
+      let nextBriefing: LoginBriefing | null = null;
+      try {
+        const { data, error } = await loginBriefingRequest.current.promise;
+        if (error) throw error;
+        nextBriefing = parseLoginBriefing(data);
+      } catch (briefingError) {
+        console.warn('IHTCMS login briefing could not be loaded.', briefingError);
+        if (loginBriefingRequest.current?.userId === user.id) loginBriefingRequest.current = null;
+      }
       if (version !== authVersion.current) return;
       setCurrentUser(user);
       setContext(nextContext);
       setState(nextState);
+      setLoginBriefing(nextBriefing);
       setActiveRole(nextContext.role);
       setActiveModule('dashboard');
       setScreen('ready');
@@ -107,6 +164,8 @@ export function ProductionChurchApp() {
         setCurrentUser(null);
         setContext(null);
         setState(null);
+        setLoginBriefing(null);
+        loginBriefingRequest.current = null;
         setScreen('signed-out');
         return;
       }
@@ -215,6 +274,8 @@ export function ProductionChurchApp() {
     setCurrentUser(null);
     setContext(null);
     setState(null);
+    setLoginBriefing(null);
+    loginBriefingRequest.current = null;
     pendingLoginAudit.current = false;
     setShowPasswordModal(false);
     setScreen('signed-out');
@@ -483,7 +544,8 @@ export function ProductionChurchApp() {
     visitors: <Visitors state={state} canEdit={canWrite(activeRole, 'visitors')} canConvert={activeRole === 'super_admin' || activeRole === 'admin'} onAdd={addVisitor} onStatusChange={changeVisitorStatus} onConvert={convertVisitor} />,
     announcements: <Announcements state={state} canEdit={canWrite(activeRole, 'announcements')} actorName={actorName} onSave={saveAnnouncement} onStatusChange={changeAnnouncementStatus} />,
     reports: <Reports state={state} role={activeRole} />,
-    settings: <Settings state={state} role={activeRole} mode="production" client={client} churchId={context.churchId} currentUserId={context.userId} onRefresh={refreshWorkspace} onSaveProfile={saveProfile} onReset={() => undefined} />,
+    settings: <Settings state={state} role={activeRole} mode="production" onSaveProfile={saveProfile} onReset={() => undefined} />,
+    users: <div className="module-page"><PageHeading eyebrow="TEAM & SECURITY" title="Church user access" description="Add IHTCMS users and manage access for this church. Super Admin access remains protected by database-enforced role checks." /><UserManagement client={client} churchId={context.churchId} currentUserId={context.userId} role={activeRole} onRefresh={refreshWorkspace} /></div>,
   };
   const today = new Intl.DateTimeFormat('en-GH', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
 
@@ -512,7 +574,8 @@ export function ProductionChurchApp() {
           <div className="topbar-right">
             <span className="today-chip"><CalendarDays size={14} /> {today}</span>
             {saving && <span className="live-saving-indicator">Saving…</span>}
-            <button className="topbar-notice icon-button" onClick={() => navigate(canAccess(activeRole, 'announcements') ? 'announcements' : 'dashboard')} aria-label="Open announcements"><Bell size={17} /><i /></button>
+            <InstallAppButton />
+            <PushNotificationButton client={client} churchId={context.churchId} />
             <button className="icon-button password-shortcut" onClick={() => setShowPasswordModal(true)} aria-label="Change password" title="Change password"><KeyRound size={18} /></button>
             <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
             <label className="role-preview"><span>Role</span><select value={activeRole} onChange={(event) => setActiveRole(event.target.value as Role)} aria-label="Active church role">{context.roles.map((role) => <option value={role} key={role}>{ROLE_LABELS[role]}</option>)}</select><ChevronDown size={13} /></label>
@@ -524,6 +587,12 @@ export function ProductionChurchApp() {
         <footer className="app-footer"><span>© 2026 IHTCMS</span><span>Live records · role-controlled access</span><button onClick={() => navigate('settings')}>Privacy &amp; settings</button></footer>
       </div>
       {toast && <div className="toast-message" role="status"><span><Check size={15} /></span>{toast}</div>}
+      <Modal open={Boolean(loginBriefing)} title="Welcome back — here is what is new" description="A short, role-relevant briefing for your church workspace." onClose={() => setLoginBriefing(null)} size="md" footer={<Button onClick={() => setLoginBriefing(null)}>Continue to workspace</Button>}>
+        {loginBriefing && <div className="login-briefing">
+          {loginBriefing.announcements.length > 0 && <section className="login-briefing-section"><div className="login-briefing-heading"><Megaphone size={18} /><h3>New announcements</h3><span>{loginBriefing.announcements.length}</span></div>{loginBriefing.announcements.map((item) => <article className="login-briefing-card" key={item.id}><strong>{item.title}</strong><p>{item.body}</p>{item.publishedAt && <small>Published {new Intl.DateTimeFormat('en-GH', { day: 'numeric', month: 'short' }).format(new Date(item.publishedAt))}</small>}</article>)}{canAccess(activeRole, 'announcements') && <Button variant="secondary" onClick={() => { setLoginBriefing(null); navigate('announcements'); }}>Open announcements</Button>}</section>}
+          {loginBriefing.programmeItems.length > 0 && <section className="login-briefing-section"><div className="login-briefing-heading"><CalendarDays size={18} /><h3>Upcoming programme preparation</h3><span>{loginBriefing.programmeItems.length}</span></div>{loginBriefing.programmeItems.map((item) => <article className="login-briefing-card" key={item.id}><strong>{item.title}</strong><p>{new Intl.DateTimeFormat('en-GH', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${item.startDate}T12:00:00`))}{item.startTime ? ` · ${item.startTime}` : ''}{item.venue ? ` · ${item.venue}` : ''}</p>{item.description && <small>{item.description}</small>}</article>)}{canAccess(activeRole, 'programme') && <Button variant="secondary" onClick={() => { setLoginBriefing(null); navigate('programme'); }}>Open programme</Button>}</section>}
+        </div>}
+      </Modal>
       <Modal open={showPasswordModal} title="Change your password" description="Use a unique password that you do not share. This Supabase identity may also be used by other connected apps." onClose={() => setShowPasswordModal(false)} size="sm">
         <PasswordUpdateForm onSubmit={changePassword} forced={false} />
       </Modal>

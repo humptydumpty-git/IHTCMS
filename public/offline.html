@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#14543f">
+    <title>IHTCMS — Offline</title>
+    <style>
+      :root { color-scheme: light; font-family: system-ui, sans-serif; background: #f5f7f4; color: #1b302a; }
+      body { min-height: 100vh; margin: 0; display: grid; place-items: center; }
+      main { max-width: 34rem; margin: 1rem; padding: 2rem; border: 1px solid #dce5df; border-radius: 1rem; background: white; box-shadow: 0 8px 28px rgba(22,47,39,.06); }
+      h1 { margin-top: 0; font-size: 1.5rem; }
+      p { font-size: 1rem; line-height: 1.6; }
+      button { min-height: 44px; padding: .6rem 1rem; border: 0; border-radius: .5rem; color: white; background: #1d7658; font: inherit; font-weight: 650; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>You are offline</h1>
+      <p>IHTCMS needs an internet connection to load protected church records. Reconnect to continue; private records are never stored in the app cache.</p>
+      <button type="button" onclick="location.reload()">Try again</button>
+    </main>
+  </body>
+</html>

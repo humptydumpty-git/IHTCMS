@@ -210,6 +210,7 @@ function mapProgramme(row: RawRow): ProgrammeItem {
     responsibleMemberId: row.responsible_member_id ?? undefined,
     responsibleUserId: row.responsible_user_id ?? undefined,
     status: titleCase(String(row.status ?? 'planned')) as ProgrammeStatus,
+    notificationRoles: Array.isArray(row.notification_roles) ? row.notification_roles.map((role: string) => role as Role) : undefined,
     createdBy: row.created_by ?? undefined,
     createdAt: row.created_at ?? undefined,
     updatedAt: row.updated_at ?? undefined,
@@ -264,6 +265,7 @@ function mapAnnouncement(row: RawRow): Announcement {
     title: String(row.title ?? ''),
     body: String(row.body ?? ''),
     audience: String(row.audience ?? 'Everyone'),
+    notificationRoles: Array.isArray(row.audience_roles) ? row.audience_roles.map((role: string) => role as Role) : undefined,
     status: titleCase(String(row.status ?? 'draft')) as AnnouncementStatus,
     publishedAt: row.published_at ?? undefined,
     expiresAt: row.visible_until ?? undefined,
@@ -438,6 +440,7 @@ export function toProgrammeRow(item: ProgrammeItem, churchId: string, userId: st
     responsible_user_id: item.responsibleUserId || null,
     responsible_person: item.responsiblePerson || null,
     status: item.status.toLowerCase(),
+    notification_roles: item.notificationRoles ?? rolePriority,
     created_by: item.createdBy || userId,
   };
 }
@@ -481,16 +484,21 @@ export function toVisitorRow(visitor: Visitor, churchId: string, userId: string)
 }
 
 export function toAnnouncementRow(announcement: Announcement, churchId: string, userId: string): RawRow {
+  const creatorId = typeof announcement.createdBy === 'string'
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(announcement.createdBy)
+    ? announcement.createdBy
+    : userId;
   return {
     id: announcement.id,
     church_id: churchId,
     title: announcement.title.trim(),
     body: announcement.body.trim(),
     audience: announcement.audience || 'Everyone',
+    audience_roles: announcement.notificationRoles ?? rolePriority,
     status: announcement.status.toLowerCase(),
     published_at: announcement.publishedAt || null,
     visible_until: announcement.expiresAt || null,
-    created_by: announcement.createdBy || userId,
+    created_by: creatorId,
   };
 }
 

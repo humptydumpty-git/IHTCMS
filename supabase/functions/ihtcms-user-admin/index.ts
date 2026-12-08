@@ -87,7 +87,7 @@ Deno.serve(async (request: Request) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY');
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-    if (!supabaseUrl || !anonKey || !serviceKey) throw new HttpError(503, 'The secure user-management service is not configured.');
+    if (!supabaseUrl || !anonKey) throw new HttpError(503, 'The secure user-management service is not configured.');
 
     const authClient = createClient(supabaseUrl, anonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -104,9 +104,16 @@ Deno.serve(async (request: Request) => {
       global: { headers: { Authorization: authorization } },
       auth: { persistSession: false, autoRefreshToken: false },
     }) as any;
-    const authAdmin = createClient(supabaseUrl, serviceKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    }) as any;
+    let authAdmin: any = null;
+    const getAuthAdmin = () => {
+      if (!authAdmin) {
+        if (!serviceKey) throw new HttpError(503, 'Supabase Auth Admin is not configured.');
+        authAdmin = createClient(supabaseUrl, serviceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        }) as any;
+      }
+      return authAdmin;
+    };
 
     const requestData = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!requestData || typeof requestData.churchId !== 'string' || !uuidPattern.test(requestData.churchId)) {
@@ -119,12 +126,15 @@ Deno.serve(async (request: Request) => {
       .select('role')
       .eq('church_id', churchId)
       .eq('user_id', actor.id)
-      .eq('is_active', true)
-      .limit(1);
+      .eq('is_active', true);
     if (membershipError) throw new HttpError(502, 'Your church access could not be verified.');
     if (!memberships?.length) throw new HttpError(403, 'An active IHTCMS church role is required.');
+    const activeRoles = new Set<string>((memberships ?? []).map((item: any) => String(item.role)));
+    const isSuperAdmin = activeRoles.has('super_admin');
+    const isAdmin = activeRoles.has('admin');
 
     if (action === 'change_own_password') {
+      const authAdmin = getAuthAdmin();
       const password = typeof requestData.password === 'string' ? requestData.password : '';
       if (password.length < 10 || password.length > 128) throw new HttpError(400, 'Choose a password between 10 and 128 characters.');
       const { data: accountData, error: accountError } = await authAdmin.auth.admin.getUserById(actor.id);
@@ -138,15 +148,7 @@ Deno.serve(async (request: Request) => {
       return jsonResponse({ message: 'Password updated.' }, 200, origin);
     }
 
-    const { data: callerRole, error: callerRoleError } = await userClient.from('user_church_roles')
-      .select('role')
-      .eq('church_id', churchId)
-      .eq('user_id', actor.id)
-      .eq('role', 'super_admin')
-      .eq('is_active', true)
-      .maybeSingle();
-    if (callerRoleError) throw new HttpError(502, 'The church administrator role could not be verified.');
-    if (!callerRole) throw new HttpError(403, 'Only an active Super Admin of this church can manage user access.');
+    if (!isSuperAdmin && !isAdmin) throw new HttpError(403, 'Only an active Admin or Super Admin of this church can manage user access.');
 
     if (action === 'list_users') {
       const { data, error } = await userClient.rpc('list_church_users', { _church_id: churchId });
@@ -168,7 +170,9 @@ Deno.serve(async (request: Request) => {
       if (!emailPattern.test(email) || email.length > 254) throw new HttpError(400, 'Enter a valid email address.');
       if (!fullName || fullName.length > 120) throw new HttpError(400, 'Enter a name of up to 120 characters.');
       if (!allowedRoles.has(role)) throw new HttpError(400, 'Choose a valid church role.');
+      if (role === 'super_admin' && !isSuperAdmin) throw new HttpError(403, 'Only a Super Admin may grant Super Admin access.');
 
+      const authAdmin = getAuthAdmin();
       let authUser: any | null = null;
       let temporaryPassword: string | null = newTemporaryPassword();
       let createdAuthUser = false;

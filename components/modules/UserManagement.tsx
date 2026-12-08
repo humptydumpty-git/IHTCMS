@@ -33,12 +33,14 @@ async function responseError(error: unknown): Promise<string> {
   return error instanceof Error ? error.message : 'The secure user-management service could not be reached.';
 }
 
-export function UserManagement({ client, churchId, currentUserId, onRefresh }: {
+export function UserManagement({ client, churchId, currentUserId, role, onRefresh }: {
   client: IhtcmsSupabaseClient;
   churchId: string;
   currentUserId: string;
+  role: Role;
   onRefresh?: () => void | Promise<void>;
 }) {
+  const isSuperAdmin = role === 'super_admin';
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -49,7 +51,7 @@ export function UserManagement({ client, churchId, currentUserId, onRefresh }: {
   const [pendingRemoval, setPendingRemoval] = useState<ManagedUser | null>(null);
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState<Role>('viewer');
+  const [newRole, setNewRole] = useState<Role>('viewer');
   const [temporaryPassword, setTemporaryPassword] = useState('');
   const [createdMessage, setCreatedMessage] = useState('');
   const [copied, setCopied] = useState(false);
@@ -79,7 +81,7 @@ export function UserManagement({ client, churchId, currentUserId, onRefresh }: {
     try {
       await onRefresh?.();
     } catch {
-      setNotice('The access change was saved, but the workspace audit list could not be refreshed. Reopen Settings to reload it.');
+      setNotice('The access change was saved, but the workspace audit list could not be refreshed. Reopen this page to reload it.');
     }
   };
 
@@ -92,7 +94,7 @@ export function UserManagement({ client, churchId, currentUserId, onRefresh }: {
     setTemporaryPassword('');
     setCopied(false);
     try {
-      const result = await invoke({ action: 'create_user', email: email.trim(), fullName: fullName.trim(), role });
+      const result = await invoke({ action: 'create_user', email: email.trim(), fullName: fullName.trim(), role: newRole });
       setEmail('');
       setFullName('');
       setShowCreate(false);
@@ -140,7 +142,7 @@ export function UserManagement({ client, churchId, currentUserId, onRefresh }: {
 
   return (
     <>
-      <Panel title="Church user access" subtitle="Create IHTCMS accounts and manage active church roles. Removing access does not delete a shared Supabase Auth identity." className="user-management-panel" action={<Button size="sm" onClick={() => { setError(''); setShowCreate(true); }}><Plus size={15} /> Add user</Button>}>
+      <Panel title="Church user access" subtitle="Admins and Super Admins can add users and deactivate non-Super-Admin access. Only a Super Admin can grant or manage Super Admin access. Removing access preserves the shared Supabase Auth identity." className="user-management-panel" action={<Button size="sm" onClick={() => { setError(''); setShowCreate(true); }}><Plus size={15} /> Add user</Button>}>
         <div className="user-management-tools">
           <span className="upcoming-count">{users.filter((user) => user.roles.some((item) => item.isActive)).length} active accounts</span>
           <Button variant="ghost" size="sm" disabled={loading || working} onClick={() => void refreshUsers()}><RefreshCw size={14} /> Refresh</Button>
@@ -154,12 +156,23 @@ export function UserManagement({ client, churchId, currentUserId, onRefresh }: {
               <thead><tr><th>Person</th><th>Assigned role(s)</th><th>Access</th><th>Action</th></tr></thead>
               <tbody>{sortedUsers.map((user) => {
                 const isActive = user.roles.some((item) => item.isActive);
-                const activeRoles = user.roles.filter((item) => item.isActive).map((item) => item.role);
+                const hasActiveSuperAdminRole = user.roles.some((item) => item.role === 'super_admin' && item.isActive);
+                const hasInactiveSuperAdminRole = user.roles.some((item) => item.role === 'super_admin' && !item.isActive);
+                const mayChangeAccess = isSuperAdmin || !hasActiveSuperAdminRole;
+                const mayRestoreAccess = isSuperAdmin || !hasInactiveSuperAdminRole;
                 return <tr key={user.id}>
                   <td><strong>{user.fullName || 'IHTCMS user'}</strong><small>{user.email}</small></td>
                   <td><div className="managed-role-list">{user.roles.map((item) => <span className={`managed-role-chip ${item.isActive ? '' : 'is-inactive'}`} key={`${item.role}-${item.isActive}`}>{ROLE_LABELS[item.role]}</span>)}</div></td>
                   <td><StatusBadge tone={isActive ? 'connected' : 'inactive'}>{isActive ? 'Active' : 'Removed'}</StatusBadge></td>
-                  <td className="managed-user-action-cell">{isActive ? <Button variant="danger" size="sm" disabled={working || user.id === currentUserId} title={user.id === currentUserId ? 'You cannot remove your own access here.' : `Remove ${user.fullName || user.email} from this church workspace`} onClick={() => setPendingRemoval(user)}><UserRoundX size={14} /> Remove</Button> : <Button variant="soft" size="sm" disabled={working} onClick={() => void updateAccess(user, 'restore_access')}><UserRoundCheck size={14} /> Restore</Button>}{activeRoles.includes('super_admin') && <span className="managed-admin-marker">Admin</span>}</td>
+                  <td className="managed-user-action-cell">{isActive
+                    ? mayChangeAccess
+                      ? <Button variant="danger" size="sm" disabled={working || user.id === currentUserId} title={user.id === currentUserId ? 'You cannot remove your own access here.' : `Remove ${user.fullName || user.email} from this church workspace`} onClick={() => setPendingRemoval(user)}><UserRoundX size={14} /> Remove</Button>
+                      : <span className="managed-admin-marker">Super Admin access protected</span>
+                    : mayRestoreAccess
+                      ? <Button variant="soft" size="sm" disabled={working} onClick={() => void updateAccess(user, 'restore_access')}><UserRoundCheck size={14} /> Restore</Button>
+                      : <span className="managed-admin-marker">Super Admin restore protected</span>}
+                    {hasActiveSuperAdminRole && isSuperAdmin && <span className="managed-admin-marker">Super Admin</span>}
+                  </td>
                 </tr>;
               })}</tbody>
             </table>
@@ -172,8 +185,9 @@ export function UserManagement({ client, churchId, currentUserId, onRefresh }: {
         <form id="add-church-user-form" className="user-create-form" onSubmit={createUser}>
           <Field label="Full name" required><input autoComplete="name" value={fullName} onChange={(event) => setFullName(event.target.value)} maxLength={120} required /></Field>
           <Field label="Email address" required hint="For an existing Supabase account, the password is not changed."><input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></Field>
-          <Field label="Church role" required><select value={role} onChange={(event) => setRole(event.target.value as Role)}>{Object.entries(ROLE_LABELS).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></Field>
-          {role === 'super_admin' && <p className="admin-role-warning"><ShieldAlert size={14} /> Super Admin can access all church records and manage user access.</p>}
+          <Field label="Church role" required><select value={newRole} onChange={(event) => setNewRole(event.target.value as Role)}>{Object.entries(ROLE_LABELS).filter(([key]) => isSuperAdmin || key !== 'super_admin').map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></Field>
+          {isSuperAdmin && newRole === 'super_admin' && <p className="admin-role-warning"><ShieldAlert size={14} /> Super Admin can access all church records and manage Super Admin access.</p>}
+          {!isSuperAdmin && <p className="user-management-footnote"><ShieldAlert size={14} /> You can add users and manage non-Super-Admin access. Only a Super Admin can grant or change Super Admin access.</p>}
           {error && <p className="auth-error" role="alert">{error}</p>}
         </form>
       </Modal>

@@ -28,7 +28,8 @@ export type ModuleKey =
   | 'visitors'
   | 'announcements'
   | 'reports'
-  | 'settings';
+  | 'settings'
+  | 'users';
 
 export interface Church {
   id: string;
@@ -198,6 +199,7 @@ export interface ProgrammeItem {
   responsiblePerson?: string;
   responsibleMemberId?: string;
   responsibleUserId?: string;
+  notificationRoles?: Role[];
   status: ProgrammeStatus;
   createdBy?: string;
   createdAt?: string;
@@ -285,6 +287,7 @@ export interface Announcement {
   title: string;
   body: string;
   audience: string;
+  notificationRoles?: Role[];
   status: AnnouncementStatus;
   publishedAt?: string;
   expiresAt?: string;
