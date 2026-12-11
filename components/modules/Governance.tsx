@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, Download, ExternalLink, FileText, ShieldCheck } from 'lucide-react';
+import { BookOpen, Download, ExternalLink, FileText, Package, ShieldCheck } from 'lucide-react';
 import { PageHeading } from '@/components/ui';
 
 const relatedLegalDocuments = [
@@ -11,8 +11,10 @@ const relatedLegalDocuments = [
 type GovernanceDocument = {
   title: string;
   description: string;
-  href: string;
-  downloadName: string;
+  /** Opens the generated PDF in the browser's PDF viewer. */
+  viewHref: string;
+  /** Forces a PDF download. */
+  downloadHref: string;
   label: string;
   icon: typeof BookOpen;
 };
@@ -21,32 +23,32 @@ const documents: GovernanceDocument[] = [
   {
     title: 'Church Constitution',
     description: 'Editable framework for the Church’s identity, spiritual foundations, membership, leadership structures, meetings, finance, safeguarding and amendments.',
-    href: '/governance/constitution-draft.md',
-    downloadName: 'church-constitution-draft.md',
+    viewHref: '/api/governance/constitution?inline=1',
+    downloadHref: '/api/governance/constitution',
     label: 'GOVERNANCE DRAFT',
     icon: BookOpen,
   },
   {
     title: 'Ethics & Code of Conduct',
     description: 'Shared standards for members, pastors, workers, volunteers, spiritual leaders, ministries, councils and Church foundations.',
-    href: '/governance/ethics-code-of-conduct-draft.md',
-    downloadName: 'church-ethics-and-code-of-conduct-draft.md',
+    viewHref: '/api/governance/ethics-code-of-conduct?inline=1',
+    downloadHref: '/api/governance/ethics-code-of-conduct',
     label: 'PEOPLE & SAFEGUARDING',
     icon: ShieldCheck,
   },
   {
     title: 'Church Management System Recommendations',
     description: 'Practical guidance for church leaders on access, privacy, safeguarding, finance controls, inventory, backups, training and rollout.',
-    href: '/governance/system-recommendations.md',
-    downloadName: 'church-system-recommendations.md',
+    viewHref: '/api/governance/system-recommendations?inline=1',
+    downloadHref: '/api/governance/system-recommendations',
     label: 'LEADERSHIP ROADMAP',
     icon: FileText,
   },
   {
     title: 'IHTCMS Architecture & Recommendations',
     description: 'Technical overview of IHTCMS modules, data boundaries, role controls, rollout status and recommended next steps.',
-    href: '/governance/ihtcms-recommendations.md',
-    downloadName: 'ihtcms-recommendations.md',
+    viewHref: '/api/governance/ihtcms-recommendations?inline=1',
+    downloadHref: '/api/governance/ihtcms-recommendations',
     label: 'SYSTEM DESIGN & ROLLOUT',
     icon: FileText,
   },
@@ -58,11 +60,16 @@ export function Governance() {
       <PageHeading
         eyebrow="CHURCH LEADERSHIP & SHARED DOCUMENTS"
         title="Governance"
-        description="A shared library for Church governance drafts, ethical standards and system recommendations. Available to every signed-in church role."
+        description="A shared library for Church governance drafts, ethical standards and system recommendations. Every file opens and downloads as a PDF. Available to every signed-in church role."
         action={
-          <a className="button button-primary button-md governance-download-all" href="/governance/IHTCMS-Governance-Package.zip" download="IHTCMS-Governance-Package.zip">
-            <Download size={16} /> Download all files
-          </a>
+          <div className="governance-heading-actions">
+            <a className="button button-primary button-md governance-download-all" href="/api/governance/package" download="IHTCMS-Governance-Package-PDF.zip">
+              <Package size={16} /> Download all PDFs
+            </a>
+            <a className="button button-soft button-md governance-download-all" href="/governance/IHTCMS-Governance-Package.zip" download="IHTCMS-Governance-Package.zip">
+              <Download size={16} /> Editable Markdown
+            </a>
+          </div>
         }
       />
 
@@ -78,7 +85,7 @@ export function Governance() {
         {documents.map((document) => {
           const Icon = document.icon;
           return (
-            <article className="governance-document-card" key={document.href}>
+            <article className="governance-document-card" key={document.downloadHref}>
               <div className="governance-document-topline">
                 <span className="governance-document-icon"><Icon size={20} /></span>
                 <span className="governance-document-label">{document.label}</span>
@@ -88,13 +95,13 @@ export function Governance() {
                 <p>{document.description}</p>
               </div>
               <div className="governance-document-footer">
-                <span>Editable Markdown file</span>
+                <span>PDF document</span>
                 <div className="governance-document-actions">
-                  <a className="button button-secondary button-sm" href={document.href} target="_blank" rel="noreferrer" aria-label={`Open ${document.title}`}>
+                  <a className="button button-secondary button-sm" href={document.viewHref} target="_blank" rel="noreferrer" aria-label={`Open ${document.title} as a PDF`}>
                     <ExternalLink size={14} /> View
                   </a>
-                  <a className="button button-soft button-sm" href={document.href} download={document.downloadName} aria-label={`Download ${document.title}`}>
-                    <Download size={14} /> Download
+                  <a className="button button-soft button-sm" href={document.downloadHref} aria-label={`Download ${document.title} as a PDF`}>
+                    <Download size={14} /> Download PDF
                   </a>
                 </div>
               </div>
@@ -118,7 +125,7 @@ export function Governance() {
         </nav>
       </section>
 
-      <p className="governance-storage-note"><FileText size={15} /> Downloaded copies can be edited with a text or Markdown editor. Changes made to a downloaded file are not automatically saved back into IHTCMS.</p>
+      <p className="governance-storage-note"><FileText size={15} /> Every governance file is generated as a PDF for reading, printing and sharing. Editable Markdown copies are still available in the full package. Changes made to a downloaded file are not saved back into IHTCMS.</p>
     </div>
   );
 }

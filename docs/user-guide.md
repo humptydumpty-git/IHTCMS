@@ -82,6 +82,15 @@ In the live workspace, administrators choose a service template when creating a 
 
 Draft and publish an internal notice in **Announcements**. Choose at least one recipient role; publication queues a push notification for opted-in devices with a matching active role. No SMS or email is sent. Keep sensitive personal or pastoral information out of notification text that may appear on a lock screen.
 
+## Governance documents
+
+The **Governance** library holds the constitution, ethics and code of conduct, and system recommendation drafts.
+
+- **View** opens the document as a PDF in a new browser tab.
+- **Download PDF** saves the same PDF to the device, ready for printing or sharing with leadership.
+- **Download all PDFs** packages every governance document into `IHTCMS-Governance-Package-PDF.zip`; **Editable Markdown** still offers the original `.md` files for editing.
+- PDFs are generated from the Markdown source by `/api/governance/<document>` each time they are requested, so edits to the Markdown files appear in the next PDF. Keep the governance drafts unpublished until leadership and local counsel have approved them.
+
 ## Export and demo reset
 
 - Member, attendance, finance and report pages offer CSV exports.
